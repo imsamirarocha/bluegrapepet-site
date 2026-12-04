@@ -36,14 +36,16 @@ create table if not exists public.conversations (
   name text not null check (char_length(name) between 1 and 60),
   handle text check (char_length(handle) <= 60),
   platform text not null default 'ig' check (platform in ('ig','tt','fb','outro')),
-  status text not null default 'nova' check (status in ('nova','respondi','pagou','desenhando','entregue','arquivada')),
+  status text not null default 'nova' check (status in ('nova','respondi','pagou','desenhando','entregue','reacao','postado','arquivada')),
   created_at timestamptz not null default now(),
   last_msg_at timestamptz,
   last_preview text,
   unread_admin boolean not null default false,
   invited_at timestamptz,   -- quando a Sami mandou o pagamento
   paid_at timestamptz,      -- quando o cliente mandou o comprovante (decide a fila)
-  delivered_at timestamptz
+  delivered_at timestamptz,
+  reacted_at timestamptz,   -- quando o cliente respondeu depois da entrega (ordem da coluna Reação)
+  posted_at timestamptz     -- quando a Sami mandou o link do reels
 );
 alter table public.conversations enable row level security;
 create policy "conv client read" on public.conversations for select using (client_uid = auth.uid() or public.is_admin());
@@ -81,9 +83,11 @@ begin
     last_preview = case new.kind when 'image' then '📷 Foto' when 'receipt' then '🧾 Comprovante'
                    when 'payment_request' then '💳 Pagamento enviado' else left(coalesce(new.body,''),120) end,
     unread_admin = case when new.sender = 'client' then true else unread_admin end,
+    reacted_at = case when new.sender = 'client' and status = 'entregue' then coalesce(reacted_at, new.created_at) else reacted_at end,
     status = case
       when new.sender = 'artist' and status = 'nova' then 'respondi'
       when new.sender = 'client' and status = 'arquivada' and new.kind <> 'receipt' then 'nova'  -- arquivado voltou a falar
+      when new.sender = 'client' and status = 'entregue' then 'reacao'                          -- respondeu depois da entrega
       else status end
   where id = new.conversation_id;
   return new;

@@ -4,7 +4,7 @@
 'use strict';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PLAT={ig:'Instagram',tt:'TikTok',fb:'Facebook',outro:'Outro'};
-const COLS=[['nova','Novas mensagens','Ordem de quem mandou a primeira mensagem primeiro. Mandar mais mensagens não muda o lugar.'],['respondi','Respondi','Você já conversou. As marcadas com "pagamento enviado" podem mandar o comprovante.'],['pagou','Pagou (fila)','Ordem de quem mandou o comprovante primeiro. Desenhe de cima pra baixo.'],['desenhando','Desenhando',''],['entregue','Entregue','']];
+const COLS=[['nova','Novas mensagens','Ordem de quem mandou a primeira mensagem primeiro. Mandar mais mensagens não muda o lugar.'],['respondi','Respondi','Você já conversou. As marcadas com "pagamento enviado" podem mandar o comprovante.'],['pagou','Pagou (fila)','Ordem de quem mandou o comprovante primeiro. Desenhe de cima pra baixo.'],['desenhando','Desenhando',''],['entregue','Entregue','Esperando a pessoa responder. Quando ela responder, o cartão vai sozinho pra "Reação do cliente".'],['reacao','Reação do cliente','Ordem de quem respondeu primeiro. Tire o print da reação, edite e poste o vídeo nessa ordem.'],['postado','Postado','Você já mandou o link do reels.']];
 const ICON={photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5L5 21"/></svg>',back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>'};
 const GLOGO='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 const ts=v=>v?new Date(v).getTime():0;
@@ -33,11 +33,11 @@ function DemoStore(){
   c=conv('Hannah','@hannah_luna','ig','pagou',600,{invited_at:new Date(now-200*M).toISOString(),paid_at:new Date(now-150*M).toISOString()});msg(c,'client','image','',600,paw('#3b3b3b'));msg(c,'artist','payment_request',pr,200);msg(c,'client','receipt','',150,paw('#2e7d32'));msg(c,'client','text','Done! So excited 🥹',149);
   c=conv('Lucas','@lucas.goldie','fb','pagou',650,{invited_at:new Date(now-200*M).toISOString(),paid_at:new Date(now-90*M).toISOString()});msg(c,'client','image','',650,paw('#d9a441'));msg(c,'artist','payment_request',pr,200);msg(c,'client','receipt','',90,paw('#2e7d32'));c.unread_admin=false;
   c=conv('Grace','@gracie.pup','tt','desenhando',900,{invited_at:new Date(now-800*M).toISOString(),paid_at:new Date(now-700*M).toISOString()});msg(c,'client','image','',900,paw('#a0522d'));msg(c,'artist','payment_request',pr,800);msg(c,'client','receipt','',700,paw('#2e7d32'));c.unread_admin=false;
-  c=conv('Olivia','@olivia.pets','ig','entregue',3000,{invited_at:new Date(now-2900*M).toISOString(),paid_at:new Date(now-2800*M).toISOString(),delivered_at:new Date(now-1500*M).toISOString()});msg(c,'client','image','',3000,paw('#8d6e63'));msg(c,'artist','payment_request',pr,2900);msg(c,'client','receipt','',2800,paw('#2e7d32'));msg(c,'artist','text','Here is Bella! 💜',1500);msg(c,'client','text','OMG I’m crying, it’s perfect!! Thank you so much 😭💜',1490);c.unread_admin=false;
+  c=conv('Olivia','@olivia.pets','ig','reacao',3000,{invited_at:new Date(now-2900*M).toISOString(),paid_at:new Date(now-2800*M).toISOString(),delivered_at:new Date(now-1500*M).toISOString(),reacted_at:new Date(now-1490*M).toISOString()});msg(c,'client','image','',3000,paw('#8d6e63'));msg(c,'artist','payment_request',pr,2900);msg(c,'client','receipt','',2800,paw('#2e7d32'));msg(c,'artist','text','Here is Bella! 💜',1500);msg(c,'client','text','OMG I’m crying, it’s perfect!! Thank you so much 😭💜',1490);c.unread_admin=false;
   const emit=()=>setTimeout(()=>S.subs.forEach(f=>f()),0);
   const sub=f=>{S.subs.add(f);return()=>S.subs.delete(f)};
   const fileUrl=f=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f)});
-  const add=(c,sender,kind,body,image)=>{const m={id:nid(),conversation_id:c.id,sender,kind,body:body||'',image_path:image||null,created_at:new Date().toISOString()};S.msgs.push(m);c.last_msg_at=m.created_at;c.last_preview=previewOf(m);if(sender==='client')c.unread_admin=true;if(sender==='artist'&&c.status==='nova')c.status='respondi';if(sender==='client'&&kind!=='receipt'&&c.status==='arquivada')c.status='nova';emit();return m};
+  const add=(c,sender,kind,body,image)=>{const m={id:nid(),conversation_id:c.id,sender,kind,body:body||'',image_path:image||null,created_at:new Date().toISOString()};S.msgs.push(m);c.last_msg_at=m.created_at;c.last_preview=previewOf(m);if(sender==='client')c.unread_admin=true;if(sender==='artist'&&c.status==='nova')c.status='respondi';if(sender==='client'&&kind!=='receipt'&&c.status==='arquivada')c.status='nova';if(sender==='client'&&c.status==='entregue'){c.status='reacao';c.reacted_at=m.created_at}emit();return m};
   const find=id=>S.convs.find(c=>c.id===id);
   return {demo:true,
     async publicSettings(){return {...S.settings}},
@@ -58,7 +58,7 @@ function DemoStore(){
     async signIn(){return true},async signOut(){},
     async conversations(){return S.convs.map(c=>({...c}))},
     async sendPaymentRequest(cid){const c=find(cid);c.invited_at=c.invited_at||new Date().toISOString();add(c,'artist','payment_request',JSON.stringify({price:S.settings.price,info:S.settings.payment_info}))},
-    async setStatus(cid,status){const c=find(cid);c.status=status;if(status==='entregue')c.delivered_at=new Date().toISOString();emit()},
+    async setStatus(cid,status){const c=find(cid);Object.assign(c,statusPatch(status,c));emit()},
     async markRead(cid){const c=find(cid);if(c.unread_admin){c.unread_admin=false;emit()}},
     async settings(){return {...S.settings}},
     async saveSettings(o){Object.assign(S.settings,o);emit()}
@@ -92,13 +92,14 @@ function SupaStore(url,key){
     async signOut(){await sb.auth.signOut()},
     async conversations(){return ok(await sb.from('conversations').select('*').neq('status','arquivada'))},
     async sendPaymentRequest(cid){ok(await sb.rpc('send_payment_request',{conv:cid}))},
-    async setStatus(cid,status){const patch={status};if(status==='entregue')patch.delivered_at=new Date().toISOString();ok(await sb.from('conversations').update(patch).eq('id',cid))},
+    async setStatus(cid,status,c){ok(await sb.from('conversations').update(statusPatch(status,c||{})).eq('id',cid))},
     async markRead(cid){ok(await sb.from('conversations').update({unread_admin:false}).eq('id',cid))},
     async settings(){const d=ok(await sb.from('settings').select('key,value'));return Object.fromEntries(d.map(r=>[r.key,r.value]))},
     async saveSettings(o){const pub=['artist_name','tagline','greeting'];ok(await sb.from('settings').upsert(Object.entries(o).map(([key,value])=>({key,value,public:pub.includes(key)}))))}
   };
 }
 
+function statusPatch(status,c){const now=new Date().toISOString(),p={status};if(status==='entregue')p.delivered_at=now;if(status==='reacao'&&!c.reacted_at)p.reacted_at=now;if(status==='postado')p.posted_at=now;return p}
 function makeStore(){const c=window.BGP_CONFIG||{};if(c.SUPABASE_URL&&c.SUPABASE_ANON_KEY&&window.supabase)return SupaStore(c.SUPABASE_URL,c.SUPABASE_ANON_KEY);return DemoStore()}
 
 /* ================= Message list (shared) ================= */
@@ -122,7 +123,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
     else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
       inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div><div class="info">'+esc(p.info)+'</div>'+
         (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
-    else inner='<div class="b">'+esc(m.body)+'</div>';
+    else inner='<div class="b">'+esc(m.body).replace(/https?:\/\/[^\s<]+/g,u=>'<a href="'+u+'" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">'+u+'</a>')+'</div>';
     if(m.pending)inner='<div'+(m.kind==='text'?' style="display:flex;flex-direction:column;align-items:flex-end"':'')+'>'+inner+'<div class="rc-label sending">'+(m.failed?'Not sent':'Sending…')+'</div></div>';
     html+='<div class="row'+(me?' me':'')+(tail?' tail':'')+'">'+av+inner+'</div>'+(tail?'<div class="gap"></div>':'');
     last=t;
@@ -205,15 +206,15 @@ async function mountAdmin(root,store){
   root.innerHTML='<div class="admin"><div class="topbar"><h1>Encomendas</h1><button class="btn" id="aSet">Configurar</button></div><div class="board"></div></div><div class="drawer" hidden></div><div class="sheet" hidden><div class="box"></div></div>';
   const board=root.querySelector('.board'),drawer=root.querySelector('.drawer'),sheet=root.querySelector('.sheet');
   let convs=[],openId=null,unsubOpen=null,openPending=[],openList=[],settings=await store.settings().catch(()=>({}));
-  const sortFor={nova:(a,b)=>ts(a.created_at)-ts(b.created_at),respondi:(a,b)=>ts(a.invited_at||a.created_at)-ts(b.invited_at||b.created_at),pagou:(a,b)=>ts(a.paid_at)-ts(b.paid_at),desenhando:(a,b)=>ts(a.paid_at)-ts(b.paid_at),entregue:(a,b)=>ts(b.delivered_at)-ts(a.delivered_at)};
+  const sortFor={nova:(a,b)=>ts(a.created_at)-ts(b.created_at),respondi:(a,b)=>ts(a.invited_at||a.created_at)-ts(b.invited_at||b.created_at),pagou:(a,b)=>ts(a.paid_at)-ts(b.paid_at),desenhando:(a,b)=>ts(a.paid_at)-ts(b.paid_at),entregue:(a,b)=>ts(a.delivered_at)-ts(b.delivered_at),reacao:(a,b)=>ts(a.reacted_at)-ts(b.reacted_at),postado:(a,b)=>ts(b.posted_at)-ts(a.posted_at)};
   let boardSig='';
   function drawBoard(){
     const sig=JSON.stringify(convs);if(sig===boardSig)return;boardSig=sig;
     const sl=board.scrollLeft;
     board.innerHTML=COLS.map(([k,title,hint])=>{const list=convs.filter(c=>c.status===k).sort(sortFor[k]);
       return '<section class="col"><h2>'+esc(title)+' <span>'+list.length+'</span></h2><div class="cards">'+(hint&&!list.length?'<div class="hint">'+esc(hint)+'</div>':'')+list.map((c,i)=>{
-        const lead=(k==='nova'||k==='pagou'||k==='desenhando')?'<div class="n">'+(i+1)+'</div>':'<div class="avatar">'+esc(initials(c.name))+'</div>';
-        const when=k==='pagou'||k==='desenhando'?'Comprovante '+ptWhen(c.paid_at):k==='entregue'?'Entregue '+ptWhen(c.delivered_at):k==='nova'?'Primeira msg '+ptWhen(c.created_at):'Última msg '+ptWhen(c.last_msg_at||c.created_at);
+        const lead=(k==='nova'||k==='pagou'||k==='desenhando'||k==='reacao')?'<div class="n">'+(i+1)+'</div>':'<div class="avatar">'+esc(initials(c.name))+'</div>';
+        const when=k==='pagou'||k==='desenhando'?'Comprovante '+ptWhen(c.paid_at):k==='entregue'?'Entregue '+ptWhen(c.delivered_at):k==='reacao'?'Respondeu '+ptWhen(c.reacted_at):k==='postado'?'Link enviado '+ptWhen(c.posted_at):k==='nova'?'Primeira msg '+ptWhen(c.created_at):'Última msg '+ptWhen(c.last_msg_at||c.created_at);
         return '<button class="card" data-id="'+esc(c.id)+'">'+lead+'<div><div class="t"><b>'+esc(c.name)+'</b>'+(c.unread_admin?'<span class="dot" title="Mensagem nova"></span>':'')+'</div><div class="p"><span class="tag '+esc(c.platform)+'">'+esc(PLAT[c.platform]||'Outro')+'</span> '+esc(c.handle||'')+'</div><div class="p">'+esc(c.last_preview||'')+'</div><div class="w">'+esc(when)+(k==='respondi'&&c.invited_at?' · <span class="tag wait">pagamento enviado</span>':'')+'</div></div></button>'}).join('')+'</div></section>'}).join('');
     board.scrollLeft=sl;
   }
@@ -242,15 +243,25 @@ async function mountAdmin(root,store){
     if(!c.paid_at)a+='<button class="btn pri" data-a="pay">'+(c.invited_at?'Mandar pagamento de novo':'Mandar pagamento')+'</button>';
     if(c.status==='pagou')a+='<button class="btn" data-a="desenhando">Comecei a desenhar</button>';
     if(c.status==='pagou'||c.status==='desenhando')a+='<button class="btn go" data-a="entregue">Entreguei</button>';
-    if(c.status==='entregue')a+='<button class="btn" data-a="desenhando">Voltar pra desenhando</button>';
+    if(c.status==='entregue')a+='<button class="btn" data-a="reacao">Ela já reagiu (mover)</button><button class="btn" data-a="desenhando">Voltar pra desenhando</button>';
+    if(c.status==='reacao')a+='<button class="btn pri" data-a="reels">Mandar link do reels</button><button class="btn" data-a="postado">Já mandei (mover pra postado)</button>';
+    if(c.status==='postado')a+='<button class="btn" data-a="reacao">Voltar pra reação</button>';
     if(!c.paid_at)a+='<button class="btn" data-a="arquivada">Arquivar</button>';
     acts.innerHTML=a;
     acts.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const k=b.dataset.a;
       if(k==='pay')confirmSheet('Mandar pagamento pra '+c.name+'?','Vai aparecer pra pessoa o valor (US$'+(settings.price||'20')+'), os seus dados de pagamento e o botão de mandar comprovante.','Mandar',async()=>{await store.sendPaymentRequest(c.id);toast('Pagamento enviado')});
-      else if(k==='arquivada')confirmSheet('Arquivar '+c.name+'?','Some do quadro. Use pra spam ou quem desistiu.','Arquivar',async()=>{await store.setStatus(c.id,'arquivada');closeChat()});
-      else if(k==='entregue')confirmSheet('Entregou o desenho de '+c.name+'?','Mande a foto do desenho no chat antes, se ainda não mandou.','Entreguei',async()=>{await store.setStatus(c.id,'entregue')});
-      else{await store.setStatus(c.id,k).catch(()=>toast('Não consegui salvar'))}};
+      else if(k==='arquivada')confirmSheet('Arquivar '+c.name+'?','Some do quadro. Use pra spam ou quem desistiu.','Arquivar',async()=>{await store.setStatus(c.id,'arquivada',c);closeChat()});
+      else if(k==='entregue')confirmSheet('Entregou o desenho de '+c.name+'?','Mande a foto do desenho no chat antes, se ainda não mandou.','Entreguei',async()=>{await store.setStatus(c.id,'entregue',c)});
+      else if(k==='reels')reelsSheet(c);
+      else{await store.setStatus(c.id,k,c).catch(()=>toast('Não consegui salvar'))}};
     try{if(!cached)openList=await store.messages(c.id);if(openId!==c.id)return;await renderMessages(p.querySelector('.msgs'),store,openList,{mine:'artist',settings,conv:c,greeting:printMode?null:settings.greeting,artistView:true,pending:printMode?[]:openPending})}catch(e){}
+  }
+  function reelsSheet(c){
+    sheet.hidden=false;
+    sheet.querySelector('.box').innerHTML='<h3>Mandar link do reels pra '+esc(c.name)+'</h3><form id="rf"><label for="rL">Link do reels</label><input id="rL" type="url" required placeholder="https://www.instagram.com/reel/..." autocomplete="off"><label for="rM">Mensagem (o link vai no final)</label><textarea id="rM">'+esc('Your video is up! 💜 Thank you so much for letting me draw your pet. Here it is:')+'</textarea><div class="foot"><button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Mandar e mover pra Postado</button></div></form>';
+    sheet.querySelector('[data-x]').onclick=()=>sheet.hidden=true;
+    sheet.querySelector('#rf').onsubmit=async e=>{e.preventDefault();const link=sheet.querySelector('#rL').value.trim(),msg=sheet.querySelector('#rM').value.trim();sheet.hidden=true;
+      try{await store.send(c.id,'artist',{text:(msg?msg+'\n':'')+link});await store.setStatus(c.id,'postado',c);toast('Link enviado 💜');loadConvs(true)}catch(err){toast('Não deu certo, tente de novo')}};
   }
   function confirmSheet(title,text,label,fn){
     sheet.hidden=false;sheet.querySelector('.box').innerHTML='<h3>'+esc(title)+'</h3><p style="color:var(--mute);margin:0">'+esc(text)+'</p><div class="foot"><button class="btn" data-x>Cancelar</button><button class="btn pri" data-ok>'+esc(label)+'</button></div>';
