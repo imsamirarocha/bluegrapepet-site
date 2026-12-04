@@ -45,7 +45,8 @@ create table if not exists public.conversations (
   paid_at timestamptz,      -- quando o cliente mandou o comprovante (decide a fila)
   delivered_at timestamptz,
   reacted_at timestamptz,   -- quando o cliente respondeu depois da entrega (ordem da coluna Reação)
-  posted_at timestamptz     -- quando a Sami mandou o link do reels
+  posted_at timestamptz,    -- quando a Sami mandou o link do reels
+  photos_deleted_at timestamptz  -- fotos apagadas (7 dias depois de postado) pra economizar espaço
 );
 alter table public.conversations enable row level security;
 create policy "conv client read" on public.conversations for select using (client_uid = auth.uid() or public.is_admin());
@@ -142,6 +143,17 @@ create policy "chat read" on storage.objects for select to authenticated using (
   bucket_id = 'chat' and (public.is_admin() or exists(
     select 1 from public.conversations c where c.id::text = (storage.foldername(objects.name))[1] and c.client_uid = auth.uid())));
 create policy "chat admin delete" on storage.objects for delete to authenticated using (bucket_id = 'chat' and public.is_admin());
+
+
+-- Só totais (bytes), sem nenhum dado de cliente. Usado pelo aviso do quadro e pela checagem automática.
+create or replace function public.usage_stats() returns json
+language sql stable security definer set search_path = public, storage as $$
+  select json_build_object(
+    'storage_bytes', (select coalesce(sum((metadata->>'size')::bigint),0) from storage.objects where bucket_id = 'chat'),
+    'db_bytes', pg_database_size(current_database()));
+$$;
+grant execute on function public.usage_stats() to anon, authenticated;
+
 
 -- DEPOIS de criar o seu usuário em Authentication > Users, rode esta linha trocando o e-mail:
 -- insert into public.admins(uid) select id from auth.users where email = 'SEU-EMAIL-AQUI';

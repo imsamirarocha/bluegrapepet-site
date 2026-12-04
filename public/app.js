@@ -55,6 +55,8 @@ function DemoStore(){
     onConversations(f){return sub(f)},
     async imageUrl(p){return p},
     async downloadUrl(p){return p},
+    async usageStats(){return {storage_bytes:120e6,db_bytes:14e6}},
+    async purgePhotos(){return 0},
     async adminSession(){return true},
     async signIn(){return true},async signOut(){},
     async conversations(){return S.convs.map(c=>({...c}))},
@@ -89,6 +91,13 @@ function SupaStore(url,key){
     onConversations(f){const ch=sb.channel('convs').on('postgres_changes',{event:'*',schema:'public',table:'conversations'},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
     async imageUrl(p){if(!p)return '';const c=urlCache.get(p);if(c&&c.exp>Date.now())return c.url;const d=ok(await sb.storage.from('chat').createSignedUrl(p,3600));urlCache.set(p,{url:d.signedUrl,exp:Date.now()+3000e3});return d.signedUrl},
     async downloadUrl(p){const d=ok(await sb.storage.from('chat').createSignedUrl(p,600,{download:'blue-grape-pet-'+p.split('/').pop()}));return d.signedUrl},
+    async usageStats(){return ok(await sb.rpc('usage_stats'))},
+    async purgePhotos(convs){const lim=Date.now()-PURGE_DAYS*864e5;let n=0;
+      for(const c of convs){if(c.status!=='postado'||c.photos_deleted_at||!c.posted_at||ts(c.posted_at)>lim)continue;
+        const paths=ok(await sb.from('messages').select('image_path').eq('conversation_id',c.id).not('image_path','is',null)).map(r=>r.image_path);
+        if(paths.length)ok(await sb.storage.from('chat').remove(paths));
+        ok(await sb.from('conversations').update({photos_deleted_at:new Date().toISOString()}).eq('id',c.id));n++}
+      return n},
     async adminSession(){const s=(await sb.auth.getSession()).data.session;if(!s||s.user.is_anonymous)return false;const r=await sb.rpc('is_admin');return !!r.data},
     async signIn(email,password){ok(await sb.auth.signInWithPassword({email,password}));return this.adminSession()},
     async signOut(){await sb.auth.signOut()},
@@ -101,6 +110,7 @@ function SupaStore(url,key){
   };
 }
 
+const PURGE_DAYS=7,LIM={storage_bytes:1e9,db_bytes:5e8};
 function statusPatch(status,c){const now=new Date().toISOString(),p={status};if(status==='entregue')p.delivered_at=now;if(status==='reacao'&&!c.reacted_at)p.reacted_at=now;if(status==='postado')p.posted_at=now;return p}
 function makeStore(){const c=window.BGP_CONFIG||{};if(c.SUPABASE_URL&&c.SUPABASE_ANON_KEY&&window.supabase)return SupaStore(c.SUPABASE_URL,c.SUPABASE_ANON_KEY);return DemoStore()}
 
@@ -108,7 +118,7 @@ function makeStore(){const c=window.BGP_CONFIG||{};if(c.SUPABASE_URL&&c.SUPABASE
 const localImg=new Map();
 async function renderMessages(box,store,list,{mine,settings,conv,greeting,onReceipt,artistView,pending}){
   pending=pending||[];
-  const sig=JSON.stringify([list.map(m=>m.id),pending.map(m=>m.id),conv.paid_at,conv.name,!!greeting]);
+  const sig=JSON.stringify([list.map(m=>m.id),pending.map(m=>m.id),conv.paid_at,conv.name,!!greeting,conv.photos_deleted_at]);
   if(box.dataset.sig===sig)return;box.dataset.sig=sig;
   const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   const artist=settings.artist_name||'Blue Grape Pet';
@@ -121,7 +131,8 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
     const nx=all[i+1];const tail=!nx||nx.sender!==m.sender||ts(nx.created_at)-t>60*60000;
     const me=m.sender===mine;const av=m.sender==='artist'?artistAv(artist,''):'<div class="avatar">'+esc(initials(conv.name))+'</div>';
     let inner;
-    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+(!artistView&&m.kind==='image'&&m.sender==='artist'&&m.image_path&&!m.pending?'<button type="button" class="dl" data-dl="'+esc(m.image_path)+'">'+ICON.dl+'Download</button>':'')+'</div>';
+    if((m.kind==='image'||m.kind==='receipt')&&conv.photos_deleted_at&&!m.pending)inner='<div><div class="b gone">'+(artistView?'📷 Foto apagada pra liberar espaço':'📷 Photo no longer available')+'</div></div>';
+    else if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+(!artistView&&m.kind==='image'&&m.sender==='artist'&&m.image_path&&!m.pending?'<button type="button" class="dl" data-dl="'+esc(m.image_path)+'">'+ICON.dl+'Download</button>':'')+'</div>';
     else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
       inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div><div class="info">'+esc(p.info)+'</div>'+
         (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
@@ -206,7 +217,7 @@ async function mountAdmin(root,store){
     root.innerHTML='<div class="form-card"><h2>Entrar</h2><p>Só pra você, Sami.</p><form id="lf"><label for="lE">E-mail</label><input id="lE" type="email" required autocomplete="username"><label for="lP">Senha</label><input id="lP" type="password" required autocomplete="current-password"><div class="foot"><button class="btn pri" style="width:100%;min-height:46px">Entrar</button></div><p class="err" id="lErr" hidden></p></form></div>';
     await new Promise(res=>{root.querySelector('#lf').onsubmit=async e=>{e.preventDefault();const el=root.querySelector('#lErr');try{if(await store.signIn(root.querySelector('#lE').value,root.querySelector('#lP').value))res();else{el.hidden=false;el.textContent='Essa conta não é a de administradora.'}}catch(err){el.hidden=false;el.textContent='E-mail ou senha errados.'}}});
   }
-  root.innerHTML='<div class="admin"><div class="topbar"><h1>Encomendas</h1><button class="btn" id="aSet">Configurar</button></div><div class="board"></div></div><div class="drawer" hidden></div><div class="sheet" hidden><div class="box"></div></div>';
+  root.innerHTML='<div class="admin"><div class="topbar"><h1>Encomendas</h1><button class="btn" id="aSet">Configurar</button></div><div class="warn" hidden></div><div class="board"></div></div><div class="drawer" hidden></div><div class="sheet" hidden><div class="box"></div></div>';
   const board=root.querySelector('.board'),drawer=root.querySelector('.drawer'),sheet=root.querySelector('.sheet');
   let convs=[],openId=null,unsubOpen=null,openPending=[],openList=[],settings=await store.settings().catch(()=>({}));
   const sortFor={nova:(a,b)=>ts(a.created_at)-ts(b.created_at),respondi:(a,b)=>ts(a.invited_at||a.created_at)-ts(b.invited_at||b.created_at),pagou:(a,b)=>ts(a.paid_at)-ts(b.paid_at),desenhando:(a,b)=>ts(a.paid_at)-ts(b.paid_at),entregue:(a,b)=>ts(a.delivered_at)-ts(b.delivered_at),reacao:(a,b)=>ts(a.reacted_at)-ts(b.reacted_at),postado:(a,b)=>ts(b.posted_at)-ts(a.posted_at)};
@@ -221,7 +232,16 @@ async function mountAdmin(root,store){
         return '<button class="card" data-id="'+esc(c.id)+'">'+lead+'<div><div class="t"><b>'+esc(c.name)+'</b>'+(c.unread_admin?'<span class="dot" title="Mensagem nova"></span>':'')+'</div><div class="p"><span class="tag '+esc(c.platform)+'">'+esc(PLAT[c.platform]||'Outro')+'</span> '+esc(c.handle||'')+'</div><div class="p">'+esc(c.last_preview||'')+'</div><div class="w">'+esc(when)+(k==='respondi'&&c.invited_at?' · <span class="tag wait">pagamento enviado</span>':'')+'</div></div></button>'}).join('')+'</div></section>'}).join('');
     board.scrollLeft=sl;
   }
-  async function loadConvs(quiet){try{convs=await store.conversations();drawBoard();if(openId)drawOpen()}catch(e){if(quiet!==true)toast('Não consegui carregar')}}
+  let usage=null,lastPurge=0;
+  const mb=b=>Math.round(b/1e6)+' MB';
+  const usageLine=()=>usage?'Fotos: '+mb(usage.storage_bytes)+' de 1 GB ('+Math.round(100*usage.storage_bytes/LIM.storage_bytes)+'%) · Banco: '+mb(usage.db_bytes)+' de 500 MB ('+Math.round(100*usage.db_bytes/LIM.db_bytes)+'%)':'';
+  async function housekeeping(){
+    if(Date.now()-lastPurge<36e5)return;lastPurge=Date.now();
+    try{const n=await store.purgePhotos(convs);if(n)toast(n===1?'Fotos de 1 conversa postada apagadas':'Fotos de '+n+' conversas postadas apagadas')}catch(e){}
+    try{usage=await store.usageStats();const pct=Math.max(usage.storage_bytes/LIM.storage_bytes,usage.db_bytes/LIM.db_bytes);const w=root.querySelector('.warn');
+      w.hidden=pct<.7;w.textContent='⚠️ Espaço quase cheio. '+usageLine()+'. Avise o Claude no projeto.'}catch(e){}
+  }
+  async function loadConvs(quiet){try{convs=await store.conversations();drawBoard();if(openId)drawOpen();housekeeping()}catch(e){if(quiet!==true)toast('Não consegui carregar')}}
   board.onclick=e=>{const b=e.target.closest('.card');if(b)openChat(b.dataset.id)};
   let printMode=false;
   function openChat(id){
@@ -274,7 +294,7 @@ async function mountAdmin(root,store){
   sheet.onclick=e=>{if(e.target===sheet)sheet.hidden=true};
   root.querySelector('#aSet').onclick=()=>{
     sheet.hidden=false;const s=settings;
-    sheet.querySelector('.box').innerHTML='<h3>Configurar</h3><form id="sf"><label for="sN">Seu nome no chat</label><input id="sN" value="'+esc(s.artist_name||'')+'"><label for="sT">Frase embaixo do nome</label><input id="sT" value="'+esc(s.tagline||'')+'"><label for="sG">Mensagem de boas-vindas (o cliente vê ao abrir o chat)</label><textarea id="sG">'+esc(s.greeting||'')+'</textarea><label for="sPr">Preço (US$)</label><input id="sPr" inputmode="decimal" value="'+esc(s.price||'20')+'"><label for="sPi">Dados de pagamento (Wise)</label><textarea id="sPi">'+esc(s.payment_info||'')+'</textarea><div class="foot">'+(store.demo?'':'<button type="button" class="btn" data-out>Sair</button>')+'<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Salvar</button></div></form>';
+    sheet.querySelector('.box').innerHTML='<h3>Configurar</h3>'+(usage?'<p style="color:var(--mute);margin:0 0 4px;font-size:13px">'+esc(usageLine())+'. As fotos de quem está em "Postado" há mais de '+PURGE_DAYS+' dias são apagadas sozinhas.</p>':'')+'<form id="sf"><label for="sN">Seu nome no chat</label><input id="sN" value="'+esc(s.artist_name||'')+'"><label for="sT">Frase embaixo do nome</label><input id="sT" value="'+esc(s.tagline||'')+'"><label for="sG">Mensagem de boas-vindas (o cliente vê ao abrir o chat)</label><textarea id="sG">'+esc(s.greeting||'')+'</textarea><label for="sPr">Preço (US$)</label><input id="sPr" inputmode="decimal" value="'+esc(s.price||'20')+'"><label for="sPi">Dados de pagamento (Wise)</label><textarea id="sPi">'+esc(s.payment_info||'')+'</textarea><div class="foot">'+(store.demo?'':'<button type="button" class="btn" data-out>Sair</button>')+'<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Salvar</button></div></form>';
     sheet.querySelector('[data-x]').onclick=()=>sheet.hidden=true;
     const out=sheet.querySelector('[data-out]');if(out)out.onclick=async()=>{await store.signOut();location.reload()};
     sheet.querySelector('#sf').onsubmit=async e=>{e.preventDefault();const o={artist_name:sheet.querySelector('#sN').value.trim(),tagline:sheet.querySelector('#sT').value.trim(),greeting:sheet.querySelector('#sG').value.trim(),price:sheet.querySelector('#sPr').value.trim(),payment_info:sheet.querySelector('#sPi').value.trim()};try{await store.saveSettings(o);settings={...settings,...o};sheet.hidden=true;toast('Salvo')}catch(err){toast('Não consegui salvar')}};

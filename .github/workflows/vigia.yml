@@ -1,0 +1,31 @@
+# Mantém o Supabase acordado (o plano grátis pausa depois de 7 dias sem uso)
+# e confere o espaço usado. Se algo der errado, o job falha e aparece em vermelho.
+name: Vigia do Supabase
+on:
+  schedule:
+    - cron: "17 13 */2 * *"   # a cada 2 dias, ~10h em Brasília
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acordar e medir
+        env:
+          URL: https://hftrzoldtmjezzxiqbah.supabase.co
+          KEY: sb_publishable_qtbmvnFSaUtZKqtOQtSGQg_aqHsZc23   # chave pública (a mesma do site)
+        run: |
+          code=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/usage_stats" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code"; cat out.json; echo
+          if [ "$code" != "200" ]; then echo "::error::Supabase não respondeu (pode estar pausado)"; exit 1; fi
+          python3 - <<'PY'
+          import json
+          u=json.load(open('out.json'))
+          s=u['storage_bytes']/1e9*100; d=u['db_bytes']/5e8*100
+          line=f"USO fotos={s:.0f}% banco={d:.0f}%"
+          print(line)
+          import os
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(line+'\n')
+          if max(s,d)>=80:
+              print('::error::Espaço quase cheio: '+line); raise SystemExit(1)
+          PY
