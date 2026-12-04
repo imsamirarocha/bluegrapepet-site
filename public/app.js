@@ -5,7 +5,7 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PLAT={ig:'Instagram',tt:'TikTok',fb:'Facebook',outro:'Outro'};
 const COLS=[['nova','Novas mensagens','Ordem de quem mandou a primeira mensagem primeiro. Mandar mais mensagens não muda o lugar.'],['respondi','Respondi','Você já conversou. As marcadas com "pagamento enviado" podem mandar o comprovante.'],['pagou','Pagou (fila)','Ordem de quem mandou o comprovante primeiro. Desenhe de cima pra baixo.'],['desenhando','Desenhando',''],['entregue','Entregue','Esperando a pessoa responder. Quando ela responder, o cartão vai sozinho pra "Reação do cliente".'],['reacao','Reação do cliente','Ordem de quem respondeu primeiro. Tire o print da reação, edite e poste o vídeo nessa ordem.'],['postado','Postado','Você já mandou o link do reels.']];
-const ICON={photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5L5 21"/></svg>',back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>'};
+const ICON={dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5L5 21"/></svg>',back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>'};
 const GLOGO='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 const ts=v=>v?new Date(v).getTime():0;
 const hm=v=>new Date(v).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
@@ -54,6 +54,7 @@ function DemoStore(){
     onMessages(cid,f){return sub(f)},
     onConversations(f){return sub(f)},
     async imageUrl(p){return p},
+    async downloadUrl(p){return p},
     async adminSession(){return true},
     async signIn(){return true},async signOut(){},
     async conversations(){return S.convs.map(c=>({...c}))},
@@ -87,6 +88,7 @@ function SupaStore(url,key){
     onMessages(cid,f){const ch=sb.channel('m-'+cid).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'conversation_id=eq.'+cid},()=>f()).on('postgres_changes',{event:'UPDATE',schema:'public',table:'conversations',filter:'id=eq.'+cid},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
     onConversations(f){const ch=sb.channel('convs').on('postgres_changes',{event:'*',schema:'public',table:'conversations'},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
     async imageUrl(p){if(!p)return '';const c=urlCache.get(p);if(c&&c.exp>Date.now())return c.url;const d=ok(await sb.storage.from('chat').createSignedUrl(p,3600));urlCache.set(p,{url:d.signedUrl,exp:Date.now()+3000e3});return d.signedUrl},
+    async downloadUrl(p){const d=ok(await sb.storage.from('chat').createSignedUrl(p,600,{download:'blue-grape-pet-'+p.split('/').pop()}));return d.signedUrl},
     async adminSession(){const s=(await sb.auth.getSession()).data.session;if(!s||s.user.is_anonymous)return false;const r=await sb.rpc('is_admin');return !!r.data},
     async signIn(email,password){ok(await sb.auth.signInWithPassword({email,password}));return this.adminSession()},
     async signOut(){await sb.auth.signOut()},
@@ -119,7 +121,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
     const nx=all[i+1];const tail=!nx||nx.sender!==m.sender||ts(nx.created_at)-t>60*60000;
     const me=m.sender===mine;const av=m.sender==='artist'?artistAv(artist,''):'<div class="avatar">'+esc(initials(conv.name))+'</div>';
     let inner;
-    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+'</div>';
+    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+(!artistView&&m.kind==='image'&&m.sender==='artist'&&m.image_path&&!m.pending?'<button type="button" class="dl" data-dl="'+esc(m.image_path)+'">'+ICON.dl+'Download</button>':'')+'</div>';
     else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
       inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div><div class="info">'+esc(p.info)+'</div>'+
         (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
@@ -130,6 +132,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
   });
   box.innerHTML=html;
   box.querySelectorAll('img[data-path]').forEach(async im=>{const l=localImg.get(im.dataset.path);if(l){im.src=l;return}try{im.src=await store.imageUrl(im.dataset.path)}catch(e){}});
+  box.querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const u=await store.downloadUrl(b.dataset.dl);const a=document.createElement('a');a.href=u;a.download='blue-grape-pet.jpg';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}catch(e){toast('Could not download. Press and hold the photo to save it.')}});
   const rb=box.querySelector('[data-receipt]');if(rb&&onReceipt)rb.onclick=onReceipt;
   if(atBottom||!box.dataset.init||pending.length){box.scrollTop=box.scrollHeight;box.dataset.init='1';setTimeout(()=>box.scrollTop=box.scrollHeight,300)}
 }

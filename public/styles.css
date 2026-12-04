@@ -95,3 +95,5 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 .form-card .small{font-size:13px;color:var(--mute);text-align:center;margin:8px 4px 0}
 .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:20px 0 6px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.dl{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--mute);font-size:12px;font-weight:600;padding:4px 4px 0;cursor:pointer}
+.dl svg{width:14px;height:14px}
