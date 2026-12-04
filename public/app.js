@@ -190,6 +190,27 @@ function makeSender(store,sender,getCid,pending,repaint,refresh){
 function poll(fn,ms){const id=setInterval(()=>{if(document.visibilityState==='visible')fn()},ms);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')fn()});return()=>clearInterval(id)}
 function pickFile(cb){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>i.files[0]&&cb(i.files[0]);i.click()}
 
+/* ================= "Open in your browser" (Instagram / TikTok / Facebook apps) ================= */
+function openInBrowserSheet(root,artist){
+  let skip=false;try{skip=sessionStorage.getItem('bgp_stay')==='1'}catch(e){}
+  if(skip)return Promise.resolve();
+  const ua=navigator.userAgent,android=/Android/i.test(ua),ios=/iPhone|iPad|iPod/i.test(ua);
+  const url=location.href.replace(/#.*$/,'');
+  const sh=document.createElement('div');sh.className='sheet ob';
+  sh.innerHTML='<div class="box" style="text-align:center"><div class="obicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18"/></svg></div>'+
+    '<h3>For the best experience</h3><p class="obtxt">Open this chat in your phone\'s browser so your conversation with '+esc(artist)+' stays saved and you don\'t lose your order.</p>'+
+    '<button class="btn pri big" data-open>Open in browser</button><p class="obhelp" hidden></p><button class="btn ghost" data-stay style="margin-top:8px;text-decoration:underline">Continue here</button></div>';
+  root.appendChild(sh);
+  return new Promise(res=>{
+    sh.querySelector('[data-stay]').onclick=()=>{try{sessionStorage.setItem('bgp_stay','1')}catch(e){}sh.remove();res()};
+    sh.querySelector('[data-open]').onclick=()=>{
+      if(android)location.href='intent://'+url.replace(/^https?:\/\//,'')+'#Intent;scheme=https;S.browser_fallback_url='+encodeURIComponent(url)+';end';
+      else if(ios)location.href='x-safari-'+url;
+      setTimeout(()=>{const h=sh.querySelector('.obhelp');h.hidden=false;h.innerHTML='If nothing happened: tap <b>⋯</b> (top right) and choose <b>Open in browser</b>'+(ios?' or <b>Open in Safari</b>':'')+'.'},1200);
+    };
+  });
+}
+
 /* ================= Client view ================= */
 async function mountClient(root,store){
   root.innerHTML='<div class="center">Loading…</div>';
@@ -199,6 +220,7 @@ async function mountClient(root,store){
   const top='<div style="display:flex;justify-content:center">'+artistAv(artist,'lg')+'</div><h2>'+esc(artist)+'</h2><p>'+esc(settings.tagline||'')+'</p>';
   if(!(await store.hasSession().catch(()=>false))){
     const inApp=/Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Line\//i.test(navigator.userAgent);
+    if(inApp)await openInBrowserSheet(root,artist);
     root.innerHTML='<div class="form-card">'+top+
       '<button class="btn pri big" id="goAnon">Start chat</button>'+
       '<p class="small">Your chat is saved on <b>this phone and this browser</b>. If you open the link somewhere else, it starts a new chat.</p>'+
