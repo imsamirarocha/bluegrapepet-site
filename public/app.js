@@ -1,0 +1,247 @@
+/* Blue Grape Pet: chat de encomendas + quadro.
+   Funciona em dois modos: com Supabase (config.js preenchido) ou em modo de teste (dados só na memória). */
+(function(){
+'use strict';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PLAT={ig:'Instagram',tt:'TikTok',fb:'Facebook',outro:'Outro'};
+const COLS=[['nova','Novas mensagens','Ordem de quem mandou a primeira mensagem primeiro. Mandar mais mensagens não muda o lugar.'],['respondi','Respondi','Você já conversou. As marcadas com "pagamento enviado" podem mandar o comprovante.'],['pagou','Pagou (fila)','Ordem de quem mandou o comprovante primeiro. Desenhe de cima pra baixo.'],['desenhando','Desenhando',''],['entregue','Entregue','']];
+const ICON={photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5L5 21"/></svg>',back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>'};
+const GLOGO='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+const ts=v=>v?new Date(v).getTime():0;
+const hm=v=>new Date(v).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const dayLabel=v=>{const d=new Date(v),t=new Date();const same=(a,b)=>a.toDateString()===b.toDateString();if(same(d,t))return 'Today '+hm(v);const y=new Date(t);y.setDate(t.getDate()-1);if(same(d,y))return 'Yesterday '+hm(v);return d.toLocaleDateString([], {month:'short',day:'numeric'})+', '+hm(v)};
+const ptWhen=v=>v?new Date(v).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+new Date(v).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+const artistAv=(name,cls)=>'<div class="avatar '+cls+'">'+(window.BGP_AVATAR?'<img src="'+esc(window.BGP_AVATAR)+'" alt="" onerror="this.remove()">':'')+esc(initials(name))+'</div>';
+const initials=n=>(n||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+function toast(t){let el=document.getElementById('bgp-toast');if(!el){el=document.createElement('div');el.id='bgp-toast';el.className='toast';document.body.appendChild(el)}el.textContent=t;el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>el.hidden=true,2400)}
+function previewOf(m){return m.kind==='image'?'📷 Foto':m.kind==='receipt'?'🧾 Comprovante':m.kind==='payment_request'?'💳 Pagamento enviado':(m.body||'')}
+function payBody(m){try{return JSON.parse(m.body)}catch(e){return {price:'',info:m.body||''}}}
+
+/* ================= Demo store (memória) ================= */
+function DemoStore(){
+  const now=Date.now(),M=60000;
+  const paw=(c)=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300"><rect width="240" height="300" fill="'+c+'"/><g fill="#fff" opacity=".9"><ellipse cx="120" cy="185" rx="46" ry="40"/><circle cx="72" cy="128" r="18"/><circle cx="104" cy="104" r="18"/><circle cx="138" cy="104" r="18"/><circle cx="170" cy="128" r="18"/></g><text x="120" y="270" font-family="sans-serif" font-size="18" fill="#fff" text-anchor="middle">pet photo</text></svg>');
+  const S={settings:{artist_name:'Blue Grape Pet',tagline:'Pet portraits, hand drawn',greeting:"Hi! Thank you for reaching out 💜 Send me a photo of your pet and tell me their name. I reply in order, so I'll get to you as soon as I can!",price:'20',payment_info:'Wise\nName: [your name]\nEmail: [your Wise email]\n\nPlease send the receipt here after paying.'},convs:[],msgs:[],subs:new Set(),me:null};
+  let id=0;const nid=()=>'d'+(++id);
+  const conv=(name,handle,platform,status,minsAgo,extra)=>{const c={id:nid(),name,handle,platform,status,created_at:new Date(now-minsAgo*M).toISOString(),last_msg_at:null,last_preview:'',unread_admin:false,invited_at:null,paid_at:null,...extra};S.convs.push(c);return c};
+  const msg=(c,sender,kind,body,minsAgo,image)=>{const m={id:nid(),conversation_id:c.id,sender,kind,body,image_path:image||null,created_at:new Date(now-minsAgo*M).toISOString()};S.msgs.push(m);c.last_msg_at=m.created_at;c.last_preview=previewOf(m);if(sender==='client')c.unread_admin=true;return m};
+  const pr=JSON.stringify({price:'20',info:S.settings.payment_info});
+  // exemplos (fictícios)
+  let c=conv('Emily R.','@emily.and.milo','ig','nova',95);msg(c,'client','text','Hiii! I love your drawings 😍',95);msg(c,'client','image','',94,paw('#c98b5a'));msg(c,'client','text','This is Milo, can you draw him?',94);
+  c=conv('Jake','@jakeandbiscuit','tt','nova',40);msg(c,'client','text','hey! how much for a drawing of my dog?',40);
+  c=conv('Sofia M.','@sofi.cats','ig','respondi',300,{invited_at:new Date(now-120*M).toISOString()});msg(c,'client','text','Hello! Two cats, is that ok?',300);msg(c,'client','image','',299,paw('#7a7a8c'));msg(c,'artist','text','Hi Sofia! Of course 💜 They are so cute!',130);msg(c,'artist','payment_request',pr,120);c.unread_admin=false;
+  c=conv('Hannah','@hannah_luna','ig','pagou',600,{invited_at:new Date(now-200*M).toISOString(),paid_at:new Date(now-150*M).toISOString()});msg(c,'client','image','',600,paw('#3b3b3b'));msg(c,'artist','payment_request',pr,200);msg(c,'client','receipt','',150,paw('#2e7d32'));msg(c,'client','text','Done! So excited 🥹',149);
+  c=conv('Lucas','@lucas.goldie','fb','pagou',650,{invited_at:new Date(now-200*M).toISOString(),paid_at:new Date(now-90*M).toISOString()});msg(c,'client','image','',650,paw('#d9a441'));msg(c,'artist','payment_request',pr,200);msg(c,'client','receipt','',90,paw('#2e7d32'));c.unread_admin=false;
+  c=conv('Grace','@gracie.pup','tt','desenhando',900,{invited_at:new Date(now-800*M).toISOString(),paid_at:new Date(now-700*M).toISOString()});msg(c,'client','image','',900,paw('#a0522d'));msg(c,'artist','payment_request',pr,800);msg(c,'client','receipt','',700,paw('#2e7d32'));c.unread_admin=false;
+  c=conv('Olivia','@olivia.pets','ig','entregue',3000,{invited_at:new Date(now-2900*M).toISOString(),paid_at:new Date(now-2800*M).toISOString(),delivered_at:new Date(now-1500*M).toISOString()});msg(c,'client','image','',3000,paw('#8d6e63'));msg(c,'artist','payment_request',pr,2900);msg(c,'client','receipt','',2800,paw('#2e7d32'));msg(c,'artist','text','Here is Bella! 💜',1500);msg(c,'client','text','OMG I’m crying, it’s perfect!! Thank you so much 😭💜',1490);c.unread_admin=false;
+  const emit=()=>setTimeout(()=>S.subs.forEach(f=>f()),0);
+  const sub=f=>{S.subs.add(f);return()=>S.subs.delete(f)};
+  const fileUrl=f=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f)});
+  const add=(c,sender,kind,body,image)=>{const m={id:nid(),conversation_id:c.id,sender,kind,body:body||'',image_path:image||null,created_at:new Date().toISOString()};S.msgs.push(m);c.last_msg_at=m.created_at;c.last_preview=previewOf(m);if(sender==='client')c.unread_admin=true;if(sender==='artist'&&c.status==='nova')c.status='respondi';if(sender==='client'&&kind!=='receipt'&&c.status==='arquivada')c.status='nova';emit();return m};
+  const find=id=>S.convs.find(c=>c.id===id);
+  return {demo:true,
+    async publicSettings(){return {...S.settings}},
+    async hasSession(){return !!S.session},
+    async startAnon(){S.session='anon'},
+    async googleSignIn(){S.session='google';location.hash='';},
+    async googleName(){return S.session==='google'?'Emily Google':''},
+    async isAnon(){return S.session==='anon'},
+    async myConversation(){return S.me?{...find(S.me)}:null},
+    async startConversation(d){const c=conv(d.name,d.handle,d.platform,'nova',0);S.me=c.id;emit();return {...c}},
+    async messages(cid){return S.msgs.filter(m=>m.conversation_id===cid).map(m=>({...m}))},
+    async send(cid,sender,{text,file}){const c=find(cid);if(file)add(c,sender,'image','',await fileUrl(file));if(text)add(c,sender,'text',text)},
+    async submitReceipt(cid,file){const c=find(cid);if(!c.invited_at)throw new Error('no request');const u=await fileUrl(file);if(!c.paid_at){c.paid_at=new Date().toISOString();if(['nova','respondi','arquivada'].includes(c.status))c.status='pagou'}add(c,'client','receipt','',u)},
+    onMessages(cid,f){return sub(f)},
+    onConversations(f){return sub(f)},
+    async imageUrl(p){return p},
+    async adminSession(){return true},
+    async signIn(){return true},async signOut(){},
+    async conversations(){return S.convs.map(c=>({...c}))},
+    async sendPaymentRequest(cid){const c=find(cid);c.invited_at=c.invited_at||new Date().toISOString();add(c,'artist','payment_request',JSON.stringify({price:S.settings.price,info:S.settings.payment_info}))},
+    async setStatus(cid,status){const c=find(cid);c.status=status;if(status==='entregue')c.delivered_at=new Date().toISOString();emit()},
+    async markRead(cid){const c=find(cid);if(c.unread_admin){c.unread_admin=false;emit()}},
+    async settings(){return {...S.settings}},
+    async saveSettings(o){Object.assign(S.settings,o);emit()}
+  };
+}
+
+/* ================= Supabase store ================= */
+function SupaStore(url,key){
+  const sb=window.supabase.createClient(url,key);
+  const urlCache=new Map();
+  const up=async(cid,file)=>{const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,5)||'jpg';const path=cid+'/'+crypto.randomUUID()+'.'+ext;const {error}=await sb.storage.from('chat').upload(path,file,{contentType:file.type||'image/jpeg'});if(error)throw error;return path};
+  const ok=r=>{if(r.error)throw r.error;return r.data};
+  const uid=async()=>(await sb.auth.getSession()).data.session?.user?.id;
+  return {demo:false,
+    async publicSettings(){const d=ok(await sb.from('settings').select('key,value').eq('public',true));return Object.fromEntries(d.map(r=>[r.key,r.value]))},
+    async hasSession(){return !!(await uid())},
+    async startAnon(){ok(await sb.auth.signInAnonymously())},
+    async googleSignIn(){ok(await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}}))},
+    async googleName(){const u=(await sb.auth.getSession()).data.session?.user;return u&&!u.is_anonymous?(u.user_metadata?.full_name||u.user_metadata?.name||''):''},
+    async isAnon(){return !!(await sb.auth.getSession()).data.session?.user?.is_anonymous},
+    async myConversation(){const u=await uid();if(!u)return null;return ok(await sb.from('conversations').select('*').eq('client_uid',u).maybeSingle())},
+    async startConversation(d){const u=await uid();return ok(await sb.from('conversations').insert({client_uid:u,name:d.name,handle:d.handle,platform:d.platform}).select().single())},
+    async messages(cid){return ok(await sb.from('messages').select('*').eq('conversation_id',cid).order('created_at'))},
+    async send(cid,sender,{text,file}){if(file){const p=await up(cid,file);ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'image',image_path:p}))}if(text)ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'text',body:text}))},
+    async submitReceipt(cid,file){const p=await up(cid,file);ok(await sb.rpc('submit_receipt',{conv:cid,path:p}))},
+    onMessages(cid,f){const ch=sb.channel('m-'+cid).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'conversation_id=eq.'+cid},()=>f()).on('postgres_changes',{event:'UPDATE',schema:'public',table:'conversations',filter:'id=eq.'+cid},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
+    onConversations(f){const ch=sb.channel('convs').on('postgres_changes',{event:'*',schema:'public',table:'conversations'},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
+    async imageUrl(p){if(!p)return '';const c=urlCache.get(p);if(c&&c.exp>Date.now())return c.url;const d=ok(await sb.storage.from('chat').createSignedUrl(p,3600));urlCache.set(p,{url:d.signedUrl,exp:Date.now()+3000e3});return d.signedUrl},
+    async adminSession(){const s=(await sb.auth.getSession()).data.session;if(!s||s.user.is_anonymous)return false;const r=await sb.rpc('is_admin');return !!r.data},
+    async signIn(email,password){ok(await sb.auth.signInWithPassword({email,password}));return this.adminSession()},
+    async signOut(){await sb.auth.signOut()},
+    async conversations(){return ok(await sb.from('conversations').select('*').neq('status','arquivada'))},
+    async sendPaymentRequest(cid){ok(await sb.rpc('send_payment_request',{conv:cid}))},
+    async setStatus(cid,status){const patch={status};if(status==='entregue')patch.delivered_at=new Date().toISOString();ok(await sb.from('conversations').update(patch).eq('id',cid))},
+    async markRead(cid){ok(await sb.from('conversations').update({unread_admin:false}).eq('id',cid))},
+    async settings(){const d=ok(await sb.from('settings').select('key,value'));return Object.fromEntries(d.map(r=>[r.key,r.value]))},
+    async saveSettings(o){const pub=['artist_name','tagline','greeting'];ok(await sb.from('settings').upsert(Object.entries(o).map(([key,value])=>({key,value,public:pub.includes(key)}))))}
+  };
+}
+
+function makeStore(){const c=window.BGP_CONFIG||{};if(c.SUPABASE_URL&&c.SUPABASE_ANON_KEY&&window.supabase)return SupaStore(c.SUPABASE_URL,c.SUPABASE_ANON_KEY);return DemoStore()}
+
+/* ================= Message list (shared) ================= */
+async function renderMessages(box,store,list,{mine,settings,conv,greeting,onReceipt,artistView}){
+  const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  const artist=settings.artist_name||'Blue Grape Pet';
+  const head=artistView?'<div class="intro"><div class="avatar lg">'+esc(initials(conv.name))+'</div><div class="nm">'+esc(conv.name)+'</div><div class="st">'+esc(conv.handle||'')+' · '+esc(PLAT[conv.platform]||'')+'</div></div>'
+    :'<div class="intro">'+artistAv(artist,'lg')+'<div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div>';
+  const all=greeting?[{id:'greet',sender:'artist',kind:'text',body:greeting,created_at:conv.created_at}].concat(list):list;
+  let html=head,last=0;
+  all.forEach((m,i)=>{
+    const t=ts(m.created_at);if(t-last>60*60000)html+='<div class="day">'+esc(dayLabel(m.created_at))+'</div>';
+    const nx=all[i+1];const tail=!nx||nx.sender!==m.sender||ts(nx.created_at)-t>60*60000;
+    const me=m.sender===mine;const av=m.sender==='artist'?artistAv(artist,''):'<div class="avatar">'+esc(initials(conv.name))+'</div>';
+    let inner;
+    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" data-path="'+esc(m.image_path)+'"></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+'</div>';
+    else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
+      inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div><div class="info">'+esc(p.info)+'</div>'+
+        (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
+    else inner='<div class="b">'+esc(m.body)+'</div>';
+    html+='<div class="row'+(me?' me':'')+(tail?' tail':'')+'">'+av+inner+'</div>'+(tail?'<div class="gap"></div>':'');
+    last=t;
+  });
+  box.innerHTML=html;
+  box.querySelectorAll('img[data-path]').forEach(async im=>{try{im.src=await store.imageUrl(im.dataset.path)}catch(e){}});
+  const rb=box.querySelector('[data-receipt]');if(rb&&onReceipt)rb.onclick=onReceipt;
+  if(atBottom||!box.dataset.init){box.scrollTop=box.scrollHeight;box.dataset.init='1';setTimeout(()=>box.scrollTop=box.scrollHeight,300)}
+}
+function composerHtml(ph){return '<form class="composer"><div class="pill"><input type="text" placeholder="'+esc(ph)+'" autocomplete="off" enterkeyhint="send"><button type="submit" class="send" hidden>Send</button><label class="icon" style="margin:0;cursor:pointer" title="Photo">'+ICON.photo+'<input type="file" accept="image/*" hidden></label></div></form>'}
+function bindComposer(form,onSend){
+  const inp=form.querySelector('input[type=text]'),sendB=form.querySelector('.send'),file=form.querySelector('input[type=file]');
+  inp.oninput=()=>sendB.hidden=!inp.value.trim();
+  form.onsubmit=async e=>{e.preventDefault();const t=inp.value.trim();if(!t)return;inp.value='';sendB.hidden=true;try{await onSend({text:t})}catch(err){toast('Could not send. Try again.');inp.value=t}};
+  file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;if(f.size>15e6){toast('Photo too big (max 15 MB)');return}try{toast('Sending photo…');await onSend({file:f})}catch(err){toast('Could not send the photo.')}};
+}
+function pickFile(cb){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>i.files[0]&&cb(i.files[0]);i.click()}
+
+/* ================= Client view ================= */
+async function mountClient(root,store){
+  root.innerHTML='<div class="center">Loading…</div>';
+  let settings={};
+  try{settings=await store.publicSettings()}catch(e){root.innerHTML='<div class="center">Something went wrong. Please refresh the page.</div>';return}
+  const artist=settings.artist_name||'Blue Grape Pet';
+  const top='<div style="display:flex;justify-content:center">'+artistAv(artist,'lg')+'</div><h2>'+esc(artist)+'</h2><p>'+esc(settings.tagline||'')+'</p>';
+  if(!(await store.hasSession().catch(()=>false))){
+    const inApp=/Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Line\//i.test(navigator.userAgent);
+    root.innerHTML='<div class="form-card">'+top+
+      '<button class="btn pri big" id="goAnon">Start chat</button>'+
+      '<p class="small">Your chat is saved on <b>this phone and this browser</b>. If you open the link somewhere else, it starts a new chat.</p>'+
+      '<div class="or"><span>or</span></div>'+
+      '<button class="btn gbtn big" id="goGoogle">'+GLOGO+'Continue with Google <span class="opt">optional</span></button>'+
+      '<p class="small">Only if you want to see your chat on any phone or computer. You don\'t need it to order.</p>'+
+      '<p class="err" id="gErr" hidden></p></div>';
+    await new Promise(res=>{
+      root.querySelector('#goAnon').onclick=async e=>{e.target.disabled=true;try{await store.startAnon();res()}catch(err){e.target.disabled=false;const el=root.querySelector('#gErr');el.hidden=false;el.textContent='Could not start. Please try again.'}};
+      root.querySelector('#goGoogle').onclick=async()=>{
+        const el=root.querySelector('#gErr');
+        if(inApp){el.hidden=false;el.className='small';el.innerHTML='Google sign-in does not work inside the Instagram, TikTok or Facebook app. Tap <b>⋯</b> at the top and choose <b>Open in browser</b>, then tap "Continue with Google" again. Or just tap <b>Start chat</b>.';return}
+        try{await store.googleSignIn();if(store.demo)res()}catch(err){el.hidden=false;el.textContent='Google sign-in did not work. You can tap "Start chat" instead.'}};
+    });
+  }
+  let conv=await store.myConversation().catch(()=>null);
+  if(!conv){
+    const gName=await store.googleName().catch(()=>'');
+    root.innerHTML='<div class="form-card">'+top+'<form id="cf"><label for="cName">Your name</label><input id="cName" required maxlength="60" autocomplete="given-name" value="'+esc(gName)+'"><label for="cPlat">Where did you find me?</label><select id="cPlat"><option value="ig">Instagram</option><option value="tt">TikTok</option><option value="fb">Facebook</option><option value="outro">Other</option></select><label for="cHandle">Your @ there</label><input id="cHandle" maxlength="60" placeholder="@yourname" autocapitalize="off"><div class="foot"><button class="btn pri big">Go to chat</button></div><p class="err" id="cErr" hidden></p></form></div>';
+    await new Promise(res=>{root.querySelector('#cf').onsubmit=async e=>{e.preventDefault();try{conv=await store.startConversation({name:root.querySelector('#cName').value.trim(),platform:root.querySelector('#cPlat').value,handle:root.querySelector('#cHandle').value.trim()});res()}catch(err){const el=root.querySelector('#cErr');el.hidden=false;el.textContent='Could not start the chat. Please try again.'}}});
+  }
+  root.innerHTML='<div class="chat"><div class="chat-head">'+artistAv(artist,'')+'<div class="who"><div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div></div><div class="msgs"></div>'+composerHtml('Message…')+'</div>';
+  const box=root.querySelector('.msgs');
+  const draw=async()=>{try{conv=(await store.myConversation())||conv;const list=await store.messages(conv.id);await renderMessages(box,store,list,{mine:'client',settings,conv,greeting:settings.greeting,artistView:false,onReceipt:()=>pickFile(async f=>{try{toast('Sending receipt…');await store.submitReceipt(conv.id,f);toast('Receipt sent! You are in line 💜')}catch(e){toast('Could not send the receipt. Try again.')}})})}catch(e){}};
+  bindComposer(root.querySelector('.composer'),d=>store.send(conv.id,'client',d));
+  store.onMessages(conv.id,draw);await draw();
+}
+
+/* ================= Artist view ================= */
+async function mountAdmin(root,store){
+  if(!(await store.adminSession().catch(()=>false))){
+    root.innerHTML='<div class="form-card"><h2>Entrar</h2><p>Só pra você, Sami.</p><form id="lf"><label for="lE">E-mail</label><input id="lE" type="email" required autocomplete="username"><label for="lP">Senha</label><input id="lP" type="password" required autocomplete="current-password"><div class="foot"><button class="btn pri" style="width:100%;min-height:46px">Entrar</button></div><p class="err" id="lErr" hidden></p></form></div>';
+    await new Promise(res=>{root.querySelector('#lf').onsubmit=async e=>{e.preventDefault();const el=root.querySelector('#lErr');try{if(await store.signIn(root.querySelector('#lE').value,root.querySelector('#lP').value))res();else{el.hidden=false;el.textContent='Essa conta não é a de administradora.'}}catch(err){el.hidden=false;el.textContent='E-mail ou senha errados.'}}});
+  }
+  root.innerHTML='<div class="admin"><div class="topbar"><h1>Encomendas</h1><button class="btn" id="aSet">Configurar</button></div><div class="board"></div></div><div class="drawer" hidden></div><div class="sheet" hidden><div class="box"></div></div>';
+  const board=root.querySelector('.board'),drawer=root.querySelector('.drawer'),sheet=root.querySelector('.sheet');
+  let convs=[],openId=null,unsubOpen=null,settings=await store.settings().catch(()=>({}));
+  const sortFor={nova:(a,b)=>ts(a.created_at)-ts(b.created_at),respondi:(a,b)=>ts(a.invited_at||a.created_at)-ts(b.invited_at||b.created_at),pagou:(a,b)=>ts(a.paid_at)-ts(b.paid_at),desenhando:(a,b)=>ts(a.paid_at)-ts(b.paid_at),entregue:(a,b)=>ts(b.delivered_at)-ts(a.delivered_at)};
+  function drawBoard(){
+    const sl=board.scrollLeft;
+    board.innerHTML=COLS.map(([k,title,hint])=>{const list=convs.filter(c=>c.status===k).sort(sortFor[k]);
+      return '<section class="col"><h2>'+esc(title)+' <span>'+list.length+'</span></h2><div class="cards">'+(hint&&!list.length?'<div class="hint">'+esc(hint)+'</div>':'')+list.map((c,i)=>{
+        const lead=(k==='nova'||k==='pagou'||k==='desenhando')?'<div class="n">'+(i+1)+'</div>':'<div class="avatar">'+esc(initials(c.name))+'</div>';
+        const when=k==='pagou'||k==='desenhando'?'Comprovante '+ptWhen(c.paid_at):k==='entregue'?'Entregue '+ptWhen(c.delivered_at):k==='nova'?'Primeira msg '+ptWhen(c.created_at):'Última msg '+ptWhen(c.last_msg_at||c.created_at);
+        return '<button class="card" data-id="'+esc(c.id)+'">'+lead+'<div><div class="t"><b>'+esc(c.name)+'</b>'+(c.unread_admin?'<span class="dot" title="Mensagem nova"></span>':'')+'</div><div class="p"><span class="tag '+esc(c.platform)+'">'+esc(PLAT[c.platform]||'Outro')+'</span> '+esc(c.handle||'')+'</div><div class="p">'+esc(c.last_preview||'')+'</div><div class="w">'+esc(when)+(k==='respondi'&&c.invited_at?' · <span class="tag wait">pagamento enviado</span>':'')+'</div></div></button>'}).join('')+'</div></section>'}).join('');
+    board.scrollLeft=sl;
+  }
+  async function loadConvs(){try{convs=await store.conversations();drawBoard();if(openId)drawOpen()}catch(e){toast('Não consegui carregar')}}
+  board.onclick=e=>{const b=e.target.closest('.card');if(b)openChat(b.dataset.id)};
+  let printMode=false;
+  function openChat(id){
+    openId=id;printMode=false;drawer.hidden=false;
+    drawer.innerHTML='<div class="panel"><div class="chat"><div class="chat-head"><button class="icon" data-close title="Voltar">'+ICON.back+'</button><div class="avatar"></div><div class="who"><div class="nm"></div><div class="st"></div></div><button class="btn ghost" data-print>Modo print</button></div><div class="msgs"></div><div class="acts"></div>'+composerHtml('Mensagem…')+'</div></div>';
+    drawer.querySelector('[data-close]').onclick=closeChat;
+    drawer.onclick=e=>{if(e.target===drawer)closeChat()};
+    drawer.querySelector('[data-print]').onclick=()=>{printMode=!printMode;drawOpen()};
+    bindComposer(drawer.querySelector('.composer'),d=>store.send(id,'artist',d));
+    unsubOpen=store.onMessages(id,()=>drawOpen());
+    store.markRead(id).catch(()=>{});
+    drawOpen();
+  }
+  function closeChat(){openId=null;drawer.hidden=true;drawer.innerHTML='';if(unsubOpen)unsubOpen();unsubOpen=null}
+  async function drawOpen(){
+    const c=convs.find(x=>x.id===openId);if(!c)return;
+    const p=drawer.querySelector('.panel');if(!p)return;
+    p.querySelector('.avatar').textContent=initials(c.name);p.querySelector('.nm').textContent=c.name;p.querySelector('.st').textContent=(c.handle||'')+' · '+(PLAT[c.platform]||'');
+    p.querySelector('[data-print]').textContent=printMode?'Sair do print':'Modo print';
+    const acts=p.querySelector('.acts'),comp=p.querySelector('.composer');acts.hidden=printMode;comp.hidden=printMode;
+    let a='';
+    if(!c.paid_at)a+='<button class="btn pri" data-a="pay">'+(c.invited_at?'Mandar pagamento de novo':'Mandar pagamento')+'</button>';
+    if(c.status==='pagou')a+='<button class="btn" data-a="desenhando">Comecei a desenhar</button>';
+    if(c.status==='pagou'||c.status==='desenhando')a+='<button class="btn go" data-a="entregue">Entreguei</button>';
+    if(c.status==='entregue')a+='<button class="btn" data-a="desenhando">Voltar pra desenhando</button>';
+    if(!c.paid_at)a+='<button class="btn" data-a="arquivada">Arquivar</button>';
+    acts.innerHTML=a;
+    acts.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const k=b.dataset.a;
+      if(k==='pay')confirmSheet('Mandar pagamento pra '+c.name+'?','Vai aparecer pra pessoa o valor (US$'+(settings.price||'20')+'), os seus dados de pagamento e o botão de mandar comprovante.','Mandar',async()=>{await store.sendPaymentRequest(c.id);toast('Pagamento enviado')});
+      else if(k==='arquivada')confirmSheet('Arquivar '+c.name+'?','Some do quadro. Use pra spam ou quem desistiu.','Arquivar',async()=>{await store.setStatus(c.id,'arquivada');closeChat()});
+      else if(k==='entregue')confirmSheet('Entregou o desenho de '+c.name+'?','Mande a foto do desenho no chat antes, se ainda não mandou.','Entreguei',async()=>{await store.setStatus(c.id,'entregue')});
+      else{await store.setStatus(c.id,k).catch(()=>toast('Não consegui salvar'))}};
+    try{const list=await store.messages(c.id);await renderMessages(p.querySelector('.msgs'),store,list,{mine:'artist',settings,conv:c,greeting:printMode?null:settings.greeting,artistView:true})}catch(e){}
+  }
+  function confirmSheet(title,text,label,fn){
+    sheet.hidden=false;sheet.querySelector('.box').innerHTML='<h3>'+esc(title)+'</h3><p style="color:var(--mute);margin:0">'+esc(text)+'</p><div class="foot"><button class="btn" data-x>Cancelar</button><button class="btn pri" data-ok>'+esc(label)+'</button></div>';
+    sheet.querySelector('[data-x]').onclick=()=>sheet.hidden=true;
+    sheet.querySelector('[data-ok]').onclick=async()=>{sheet.hidden=true;try{await fn()}catch(e){toast('Não deu certo, tente de novo')}};
+  }
+  sheet.onclick=e=>{if(e.target===sheet)sheet.hidden=true};
+  root.querySelector('#aSet').onclick=()=>{
+    sheet.hidden=false;const s=settings;
+    sheet.querySelector('.box').innerHTML='<h3>Configurar</h3><form id="sf"><label for="sN">Seu nome no chat</label><input id="sN" value="'+esc(s.artist_name||'')+'"><label for="sT">Frase embaixo do nome</label><input id="sT" value="'+esc(s.tagline||'')+'"><label for="sG">Mensagem de boas-vindas (o cliente vê ao abrir o chat)</label><textarea id="sG">'+esc(s.greeting||'')+'</textarea><label for="sPr">Preço (US$)</label><input id="sPr" inputmode="decimal" value="'+esc(s.price||'20')+'"><label for="sPi">Dados de pagamento (Wise)</label><textarea id="sPi">'+esc(s.payment_info||'')+'</textarea><div class="foot">'+(store.demo?'':'<button type="button" class="btn" data-out>Sair</button>')+'<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Salvar</button></div></form>';
+    sheet.querySelector('[data-x]').onclick=()=>sheet.hidden=true;
+    const out=sheet.querySelector('[data-out]');if(out)out.onclick=async()=>{await store.signOut();location.reload()};
+    sheet.querySelector('#sf').onsubmit=async e=>{e.preventDefault();const o={artist_name:sheet.querySelector('#sN').value.trim(),tagline:sheet.querySelector('#sT').value.trim(),greeting:sheet.querySelector('#sG').value.trim(),price:sheet.querySelector('#sPr').value.trim(),payment_info:sheet.querySelector('#sPi').value.trim()};try{await store.saveSettings(o);settings={...settings,...o};sheet.hidden=true;toast('Salvo')}catch(err){toast('Não consegui salvar')}};
+  };
+  store.onConversations(loadConvs);await loadConvs();
+}
+
+window.BGP={makeStore,mountClient,mountAdmin};
+})();
