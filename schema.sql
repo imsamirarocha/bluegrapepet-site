@@ -133,10 +133,10 @@ values ('chat','chat',false, 15728640, array['image/jpeg','image/png','image/web
 on conflict (id) do nothing;
 create policy "chat upload" on storage.objects for insert to authenticated with check (
   bucket_id = 'chat' and (public.is_admin() or exists(
-    select 1 from public.conversations c where c.id::text = (storage.foldername(name))[1] and c.client_uid = auth.uid())));
+    select 1 from public.conversations c where c.id::text = (storage.foldername(objects.name))[1] and c.client_uid = auth.uid())));
 create policy "chat read" on storage.objects for select to authenticated using (
   bucket_id = 'chat' and (public.is_admin() or exists(
-    select 1 from public.conversations c where c.id::text = (storage.foldername(name))[1] and c.client_uid = auth.uid())));
+    select 1 from public.conversations c where c.id::text = (storage.foldername(objects.name))[1] and c.client_uid = auth.uid())));
 create policy "chat admin delete" on storage.objects for delete to authenticated using (bucket_id = 'chat' and public.is_admin());
 
 -- DEPOIS de criar o seu usuário em Authentication > Users, rode esta linha trocando o e-mail:
