@@ -148,13 +148,13 @@ async function mountClient(root,store){
     root.innerHTML='<div class="form-card">'+top+
       '<button class="btn pri big" id="goAnon">Start chat</button>'+
       '<p class="small">Your chat is saved on <b>this phone and this browser</b>. If you open the link somewhere else, it starts a new chat.</p>'+
-      '<div class="or"><span>or</span></div>'+
+      (window.BGP_GOOGLE?'<div class="or"><span>or</span></div>'+
       '<button class="btn gbtn big" id="goGoogle">'+GLOGO+'Continue with Google <span class="opt">optional</span></button>'+
-      '<p class="small">Only if you want to see your chat on any phone or computer. You don\'t need it to order.</p>'+
+      '<p class="small">Only if you want to see your chat on any phone or computer. You don\'t need it to order.</p>':'')+
       '<p class="err" id="gErr" hidden></p></div>';
     await new Promise(res=>{
       root.querySelector('#goAnon').onclick=async e=>{e.target.disabled=true;try{await store.startAnon();res()}catch(err){e.target.disabled=false;const el=root.querySelector('#gErr');el.hidden=false;el.textContent='Could not start. Please try again.'}};
-      root.querySelector('#goGoogle').onclick=async()=>{
+      const gb=root.querySelector('#goGoogle');if(gb)gb.onclick=async()=>{
         const el=root.querySelector('#gErr');
         if(inApp){el.hidden=false;el.className='small';el.innerHTML='Google sign-in does not work inside the Instagram, TikTok or Facebook app. Tap <b>⋯</b> at the top and choose <b>Open in browser</b>, then tap "Continue with Google" again. Or just tap <b>Start chat</b>.';return}
         try{await store.googleSignIn();if(store.demo)res()}catch(err){el.hidden=false;el.textContent='Google sign-in did not work. You can tap "Start chat" instead.'}};

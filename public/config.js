@@ -6,3 +6,5 @@ window.BGP_CONFIG = {
   SUPABASE_ANON_KEY: "sb_publishable_qtbmvnFSaUtZKqtOQtSGQg_aqHsZc23"
 };
 window.BGP_AVATAR = "avatar.jpg";
+// Ligue (true) depois de configurar o login com Google no Supabase.
+window.BGP_GOOGLE = false;
