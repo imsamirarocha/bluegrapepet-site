@@ -82,8 +82,8 @@ function SupaStore(url,key){
     async myConversation(){const u=await uid();if(!u)return null;return ok(await sb.from('conversations').select('*').eq('client_uid',u).maybeSingle())},
     async startConversation(d){const u=await uid();return ok(await sb.from('conversations').insert({client_uid:u,name:d.name,handle:d.handle,platform:d.platform}).select().single())},
     async messages(cid){return ok(await sb.from('messages').select('*').eq('conversation_id',cid).order('created_at'))},
-    async send(cid,sender,{text,file}){if(file){const p=await up(cid,file);ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'image',image_path:p}))}if(text)ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'text',body:text}))},
-    async submitReceipt(cid,file){const p=await up(cid,file);ok(await sb.rpc('submit_receipt',{conv:cid,path:p}))},
+    async send(cid,sender,{text,file}){let p=null;if(file){p=await up(cid,file);ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'image',image_path:p}))}if(text)ok(await sb.from('messages').insert({conversation_id:cid,sender,kind:'text',body:text}));return p},
+    async submitReceipt(cid,file){const p=await up(cid,file);ok(await sb.rpc('submit_receipt',{conv:cid,path:p}));return p},
     onMessages(cid,f){const ch=sb.channel('m-'+cid).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'conversation_id=eq.'+cid},()=>f()).on('postgres_changes',{event:'UPDATE',schema:'public',table:'conversations',filter:'id=eq.'+cid},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
     onConversations(f){const ch=sb.channel('convs').on('postgres_changes',{event:'*',schema:'public',table:'conversations'},()=>f()).subscribe();return()=>sb.removeChannel(ch)},
     async imageUrl(p){if(!p)return '';const c=urlCache.get(p);if(c&&c.exp>Date.now())return c.url;const d=ok(await sb.storage.from('chat').createSignedUrl(p,3600));urlCache.set(p,{url:d.signedUrl,exp:Date.now()+3000e3});return d.signedUrl},
@@ -102,38 +102,55 @@ function SupaStore(url,key){
 function makeStore(){const c=window.BGP_CONFIG||{};if(c.SUPABASE_URL&&c.SUPABASE_ANON_KEY&&window.supabase)return SupaStore(c.SUPABASE_URL,c.SUPABASE_ANON_KEY);return DemoStore()}
 
 /* ================= Message list (shared) ================= */
-async function renderMessages(box,store,list,{mine,settings,conv,greeting,onReceipt,artistView}){
+const localImg=new Map();
+async function renderMessages(box,store,list,{mine,settings,conv,greeting,onReceipt,artistView,pending}){
+  pending=pending||[];
+  const sig=JSON.stringify([list.map(m=>m.id),pending.map(m=>m.id),conv.paid_at,conv.name,!!greeting]);
+  if(box.dataset.sig===sig)return;box.dataset.sig=sig;
   const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   const artist=settings.artist_name||'Blue Grape Pet';
   const head=artistView?'<div class="intro"><div class="avatar lg">'+esc(initials(conv.name))+'</div><div class="nm">'+esc(conv.name)+'</div><div class="st">'+esc(conv.handle||'')+' · '+esc(PLAT[conv.platform]||'')+'</div></div>'
     :'<div class="intro">'+artistAv(artist,'lg')+'<div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div>';
-  const all=greeting?[{id:'greet',sender:'artist',kind:'text',body:greeting,created_at:conv.created_at}].concat(list):list;
+  const all=(greeting?[{id:'greet',sender:'artist',kind:'text',body:greeting,created_at:conv.created_at}].concat(list):list).concat(pending);
   let html=head,last=0;
   all.forEach((m,i)=>{
     const t=ts(m.created_at);if(t-last>60*60000)html+='<div class="day">'+esc(dayLabel(m.created_at))+'</div>';
     const nx=all[i+1];const tail=!nx||nx.sender!==m.sender||ts(nx.created_at)-t>60*60000;
     const me=m.sender===mine;const av=m.sender==='artist'?artistAv(artist,''):'<div class="avatar">'+esc(initials(conv.name))+'</div>';
     let inner;
-    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" data-path="'+esc(m.image_path)+'"></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+'</div>';
+    if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+'</div>';
     else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
       inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div><div class="info">'+esc(p.info)+'</div>'+
         (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
     else inner='<div class="b">'+esc(m.body)+'</div>';
+    if(m.pending)inner='<div'+(m.kind==='text'?' style="display:flex;flex-direction:column;align-items:flex-end"':'')+'>'+inner+'<div class="rc-label sending">'+(m.failed?'Not sent':'Sending…')+'</div></div>';
     html+='<div class="row'+(me?' me':'')+(tail?' tail':'')+'">'+av+inner+'</div>'+(tail?'<div class="gap"></div>':'');
     last=t;
   });
   box.innerHTML=html;
-  box.querySelectorAll('img[data-path]').forEach(async im=>{try{im.src=await store.imageUrl(im.dataset.path)}catch(e){}});
+  box.querySelectorAll('img[data-path]').forEach(async im=>{const l=localImg.get(im.dataset.path);if(l){im.src=l;return}try{im.src=await store.imageUrl(im.dataset.path)}catch(e){}});
   const rb=box.querySelector('[data-receipt]');if(rb&&onReceipt)rb.onclick=onReceipt;
-  if(atBottom||!box.dataset.init){box.scrollTop=box.scrollHeight;box.dataset.init='1';setTimeout(()=>box.scrollTop=box.scrollHeight,300)}
+  if(atBottom||!box.dataset.init||pending.length){box.scrollTop=box.scrollHeight;box.dataset.init='1';setTimeout(()=>box.scrollTop=box.scrollHeight,300)}
 }
 function composerHtml(ph){return '<form class="composer"><div class="pill"><input type="text" placeholder="'+esc(ph)+'" autocomplete="off" enterkeyhint="send"><button type="submit" class="send" hidden>Send</button><label class="icon" style="margin:0;cursor:pointer" title="Photo">'+ICON.photo+'<input type="file" accept="image/*" hidden></label></div></form>'}
 function bindComposer(form,onSend){
   const inp=form.querySelector('input[type=text]'),sendB=form.querySelector('.send'),file=form.querySelector('input[type=file]');
   inp.oninput=()=>sendB.hidden=!inp.value.trim();
   form.onsubmit=async e=>{e.preventDefault();const t=inp.value.trim();if(!t)return;inp.value='';sendB.hidden=true;try{await onSend({text:t})}catch(err){toast('Could not send. Try again.');inp.value=t}};
-  file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;if(f.size>15e6){toast('Photo too big (max 15 MB)');return}try{toast('Sending photo…');await onSend({file:f})}catch(err){toast('Could not send the photo.')}};
+  file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;if(f.size>15e6){toast('Photo too big (max 15 MB)');return}try{await onSend({file:f})}catch(err){toast('Could not send the photo.')}};
 }
+let pendN=0;
+function makeSender(store,sender,getCid,pending,repaint,refresh){
+  return async d=>{
+    const m={id:'pend'+(++pendN),pending:true,sender,kind:d.file?'image':'text',body:d.text||'',created_at:new Date().toISOString()};
+    if(d.file)m.localUrl=URL.createObjectURL(d.file);
+    pending.push(m);repaint();
+    try{const path=await store.send(getCid(),sender,d);if(path&&m.localUrl)localImg.set(path,m.localUrl)}
+    catch(e){pending.splice(pending.indexOf(m),1);repaint();throw e}
+    await refresh();pending.splice(pending.indexOf(m),1);repaint();
+  };
+}
+function poll(fn,ms){const id=setInterval(()=>{if(document.visibilityState==='visible')fn()},ms);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')fn()});return()=>clearInterval(id)}
 function pickFile(cb){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>i.files[0]&&cb(i.files[0]);i.click()}
 
 /* ================= Client view ================= */
@@ -168,9 +185,15 @@ async function mountClient(root,store){
   }
   root.innerHTML='<div class="chat"><div class="chat-head">'+artistAv(artist,'')+'<div class="who"><div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div></div><div class="msgs"></div>'+composerHtml('Message…')+'</div>';
   const box=root.querySelector('.msgs');
-  const draw=async()=>{try{conv=(await store.myConversation())||conv;const list=await store.messages(conv.id);await renderMessages(box,store,list,{mine:'client',settings,conv,greeting:settings.greeting,artistView:false,onReceipt:()=>pickFile(async f=>{try{toast('Sending receipt…');await store.submitReceipt(conv.id,f);toast('Receipt sent! You are in line 💜')}catch(e){toast('Could not send the receipt. Try again.')}})})}catch(e){}};
-  bindComposer(root.querySelector('.composer'),d=>store.send(conv.id,'client',d));
-  store.onMessages(conv.id,draw);await draw();
+  const pending=[];let list=[];
+  const onReceipt=()=>pickFile(async f=>{const m={id:'pend'+(++pendN),pending:true,sender:'client',kind:'receipt',localUrl:URL.createObjectURL(f),created_at:new Date().toISOString()};pending.push(m);repaint();
+    try{const path=await store.submitReceipt(conv.id,f);if(path)localImg.set(path,m.localUrl);await draw();toast('Receipt sent! You are in line 💜')}catch(e){toast('Could not send the receipt. Try again.')}
+    pending.splice(pending.indexOf(m),1);repaint()});
+  const repaint=()=>renderMessages(box,store,list,{mine:'client',settings,conv,greeting:settings.greeting,artistView:false,onReceipt,pending}).catch(()=>{});
+  let busy=false;
+  const draw=async()=>{if(busy)return;busy=true;try{conv=(await store.myConversation())||conv;list=await store.messages(conv.id);await repaint()}catch(e){}busy=false};
+  bindComposer(root.querySelector('.composer'),makeSender(store,'client',()=>conv.id,pending,repaint,async()=>{busy=false;await draw()}));
+  store.onMessages(conv.id,draw);poll(draw,4000);await draw();
 }
 
 /* ================= Artist view ================= */
@@ -181,9 +204,11 @@ async function mountAdmin(root,store){
   }
   root.innerHTML='<div class="admin"><div class="topbar"><h1>Encomendas</h1><button class="btn" id="aSet">Configurar</button></div><div class="board"></div></div><div class="drawer" hidden></div><div class="sheet" hidden><div class="box"></div></div>';
   const board=root.querySelector('.board'),drawer=root.querySelector('.drawer'),sheet=root.querySelector('.sheet');
-  let convs=[],openId=null,unsubOpen=null,settings=await store.settings().catch(()=>({}));
+  let convs=[],openId=null,unsubOpen=null,openPending=[],openList=[],settings=await store.settings().catch(()=>({}));
   const sortFor={nova:(a,b)=>ts(a.created_at)-ts(b.created_at),respondi:(a,b)=>ts(a.invited_at||a.created_at)-ts(b.invited_at||b.created_at),pagou:(a,b)=>ts(a.paid_at)-ts(b.paid_at),desenhando:(a,b)=>ts(a.paid_at)-ts(b.paid_at),entregue:(a,b)=>ts(b.delivered_at)-ts(a.delivered_at)};
+  let boardSig='';
   function drawBoard(){
+    const sig=JSON.stringify(convs);if(sig===boardSig)return;boardSig=sig;
     const sl=board.scrollLeft;
     board.innerHTML=COLS.map(([k,title,hint])=>{const list=convs.filter(c=>c.status===k).sort(sortFor[k]);
       return '<section class="col"><h2>'+esc(title)+' <span>'+list.length+'</span></h2><div class="cards">'+(hint&&!list.length?'<div class="hint">'+esc(hint)+'</div>':'')+list.map((c,i)=>{
@@ -192,7 +217,7 @@ async function mountAdmin(root,store){
         return '<button class="card" data-id="'+esc(c.id)+'">'+lead+'<div><div class="t"><b>'+esc(c.name)+'</b>'+(c.unread_admin?'<span class="dot" title="Mensagem nova"></span>':'')+'</div><div class="p"><span class="tag '+esc(c.platform)+'">'+esc(PLAT[c.platform]||'Outro')+'</span> '+esc(c.handle||'')+'</div><div class="p">'+esc(c.last_preview||'')+'</div><div class="w">'+esc(when)+(k==='respondi'&&c.invited_at?' · <span class="tag wait">pagamento enviado</span>':'')+'</div></div></button>'}).join('')+'</div></section>'}).join('');
     board.scrollLeft=sl;
   }
-  async function loadConvs(){try{convs=await store.conversations();drawBoard();if(openId)drawOpen()}catch(e){toast('Não consegui carregar')}}
+  async function loadConvs(quiet){try{convs=await store.conversations();drawBoard();if(openId)drawOpen()}catch(e){if(quiet!==true)toast('Não consegui carregar')}}
   board.onclick=e=>{const b=e.target.closest('.card');if(b)openChat(b.dataset.id)};
   let printMode=false;
   function openChat(id){
@@ -201,13 +226,13 @@ async function mountAdmin(root,store){
     drawer.querySelector('[data-close]').onclick=closeChat;
     drawer.onclick=e=>{if(e.target===drawer)closeChat()};
     drawer.querySelector('[data-print]').onclick=()=>{printMode=!printMode;drawOpen()};
-    bindComposer(drawer.querySelector('.composer'),d=>store.send(id,'artist',d));
+    openPending=[];bindComposer(drawer.querySelector('.composer'),makeSender(store,'artist',()=>id,openPending,()=>drawOpen(true),()=>drawOpen()));
     unsubOpen=store.onMessages(id,()=>drawOpen());
     store.markRead(id).catch(()=>{});
     drawOpen();
   }
   function closeChat(){openId=null;drawer.hidden=true;drawer.innerHTML='';if(unsubOpen)unsubOpen();unsubOpen=null}
-  async function drawOpen(){
+  async function drawOpen(cached){
     const c=convs.find(x=>x.id===openId);if(!c)return;
     const p=drawer.querySelector('.panel');if(!p)return;
     p.querySelector('.avatar').textContent=initials(c.name);p.querySelector('.nm').textContent=c.name;p.querySelector('.st').textContent=(c.handle||'')+' · '+(PLAT[c.platform]||'');
@@ -225,7 +250,7 @@ async function mountAdmin(root,store){
       else if(k==='arquivada')confirmSheet('Arquivar '+c.name+'?','Some do quadro. Use pra spam ou quem desistiu.','Arquivar',async()=>{await store.setStatus(c.id,'arquivada');closeChat()});
       else if(k==='entregue')confirmSheet('Entregou o desenho de '+c.name+'?','Mande a foto do desenho no chat antes, se ainda não mandou.','Entreguei',async()=>{await store.setStatus(c.id,'entregue')});
       else{await store.setStatus(c.id,k).catch(()=>toast('Não consegui salvar'))}};
-    try{const list=await store.messages(c.id);await renderMessages(p.querySelector('.msgs'),store,list,{mine:'artist',settings,conv:c,greeting:printMode?null:settings.greeting,artistView:true})}catch(e){}
+    try{if(!cached)openList=await store.messages(c.id);if(openId!==c.id)return;await renderMessages(p.querySelector('.msgs'),store,openList,{mine:'artist',settings,conv:c,greeting:printMode?null:settings.greeting,artistView:true,pending:printMode?[]:openPending})}catch(e){}
   }
   function confirmSheet(title,text,label,fn){
     sheet.hidden=false;sheet.querySelector('.box').innerHTML='<h3>'+esc(title)+'</h3><p style="color:var(--mute);margin:0">'+esc(text)+'</p><div class="foot"><button class="btn" data-x>Cancelar</button><button class="btn pri" data-ok>'+esc(label)+'</button></div>';
@@ -240,7 +265,7 @@ async function mountAdmin(root,store){
     const out=sheet.querySelector('[data-out]');if(out)out.onclick=async()=>{await store.signOut();location.reload()};
     sheet.querySelector('#sf').onsubmit=async e=>{e.preventDefault();const o={artist_name:sheet.querySelector('#sN').value.trim(),tagline:sheet.querySelector('#sT').value.trim(),greeting:sheet.querySelector('#sG').value.trim(),price:sheet.querySelector('#sPr').value.trim(),payment_info:sheet.querySelector('#sPi').value.trim()};try{await store.saveSettings(o);settings={...settings,...o};sheet.hidden=true;toast('Salvo')}catch(err){toast('Não consegui salvar')}};
   };
-  store.onConversations(loadConvs);await loadConvs();
+  store.onConversations(loadConvs);poll(()=>loadConvs(true),5000);await loadConvs();
 }
 
 window.BGP={makeStore,mountClient,mountAdmin};
