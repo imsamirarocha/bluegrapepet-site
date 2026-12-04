@@ -122,3 +122,5 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 .bnote{font-size:13px;color:var(--mute)}
 .pnote{font-size:13px;color:var(--mute);margin:10px 0 6px}
 .paybank+.lbl,.payopts+.lbl{margin-top:8px}
+.ppmail .ppaddr{font-size:14px!important;font-weight:700;opacity:1!important;overflow-wrap:anywhere}
+.ppopen{display:block;text-align:right;font-size:13px;font-weight:600;color:var(--mute);text-decoration:none;margin:-2px 4px 0}
