@@ -101,3 +101,24 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 .warn{background:light-dark(#fff4e0,#3a2a10);color:var(--amber);font-weight:700;font-size:14px;padding:10px max(16px,env(safe-area-inset-left,0px))}
 .btn.pp{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;margin:10px 0 2px;background:#ffc439;border:0;color:#111;font-size:16px;text-decoration:none}
 .btn.card-pay{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;margin:10px 0 2px;text-decoration:none;white-space:normal;text-align:center}
+.payopts{display:grid;gap:8px;margin:12px 0 4px}
+.payopt{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;text-decoration:none;min-height:56px}
+.payopt svg{width:24px;height:24px;flex:none}
+.payopt span{display:flex;flex-direction:column;line-height:1.25}
+.payopt b{font-size:16px}.payopt small{font-size:12px;opacity:.85}
+.payopt.card{background:var(--grad);color:#fff}
+.payopt.pp{background:#ffc439;color:#111}
+.ppmark{flex-direction:row!important;font-weight:900;font-style:italic;font-size:17px;letter-spacing:-.3px;flex:none}
+.ppmark i:first-child{color:#003087}.ppmark i:last-child{color:#009cde}
+.por{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:10px 0}
+.por::before,.por::after{content:"";flex:1;height:1px;background:var(--line)}
+.paybank{background:var(--bg2);border-radius:14px;padding:10px 12px;display:grid;gap:6px}
+.bhead{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:2px}.bhead svg{width:20px;height:20px}
+.brow{display:flex;align-items:center;gap:8px;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px}
+.brow>div{display:flex;flex-direction:column;min-width:0}
+.brow small{color:var(--mute);font-size:11px}.brow span{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.cpy{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;flex:none;cursor:pointer}
+.cpy svg{width:16px;height:16px}
+.bnote{font-size:13px;color:var(--mute)}
+.pnote{font-size:13px;color:var(--mute);margin:10px 0 6px}
+.paybank+.lbl,.payopts+.lbl{margin-top:8px}

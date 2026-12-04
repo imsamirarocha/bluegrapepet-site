@@ -16,12 +16,34 @@ const initials=n=>(n||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').
 function toast(t){let el=document.getElementById('bgp-toast');if(!el){el=document.createElement('div');el.id='bgp-toast';el.className='toast';document.body.appendChild(el)}el.textContent=t;el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>el.hidden=true,2400)}
 function previewOf(m){return m.kind==='image'?'📷 Foto':m.kind==='receipt'?'🧾 Comprovante':m.kind==='payment_request'?'💳 Pagamento enviado':(m.body||'')}
 function payBody(m){try{return JSON.parse(m.body)}catch(e){return {price:'',info:m.body||''}}}
+/* payment_info: JSON {v:2,card,paypal,bank,note} (old plain text still understood) */
+function parsePay(info){info=info||'';try{const o=JSON.parse(info);if(o&&o.v===2)return {card:o.card||'',paypal:o.paypal||'',bank:o.bank||'',note:o.note||''}}catch(e){}
+  const st=info.match(/https?:\/\/(?:buy|checkout)\.stripe\.com\/\S+/i),pp=info.match(/(?:https?:\/\/)?(?:www\.)?paypal\.(?:me|com)\/\S+/i);
+  let rest=info;if(st)rest=rest.replace(st[0],'');if(pp)rest=rest.replace(pp[0],'');
+  return {card:st?st[0]:'',paypal:pp?pp[0]:'',bank:rest.replace(/\n{3,}/g,'\n\n').trim(),note:''}}
+function paypalHref(v,price){const me=v.match(/paypal\.me\/([A-Za-z0-9_.-]+)/i);if(me)return 'https://www.paypal.com/paypalme/'+encodeURIComponent(me[1])+'/'+encodeURIComponent(String(price).replace(/[^0-9.]/g,''))+'USD';return /^https?:\/\//i.test(v)?v:'https://'+v}
+const PAYICON={card:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/></svg>',
+  bank:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>'};
+function payCardHtml(p,paid,artistView){
+  const o=parsePay(p.info);const opts=[];
+  if(o.card)opts.push('<a class="payopt card" target="_blank" rel="noopener" href="'+esc(/^https?:/i.test(o.card)?o.card:'https://'+o.card)+'">'+PAYICON.card+'<span><b>Pay with card</b><small>Card · Apple Pay · Google Pay</small></span></a>');
+  if(o.paypal)opts.push('<a class="payopt pp" target="_blank" rel="noopener" href="'+esc(paypalHref(o.paypal,p.price))+'"><span class="ppmark"><i>Pay</i><i>Pal</i></span><span><b>Pay with PayPal</b><small>PayPal balance or card</small></span></a>');
+  let bank='';
+  if(o.bank){const rows=o.bank.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf(':');
+      if(i>0&&i<40&&l.slice(i+1).trim())return '<div class="brow"><div><small>'+esc(l.slice(0,i).trim())+'</small><span>'+esc(l.slice(i+1).trim())+'</span></div><button type="button" class="cpy" data-copy="'+esc(l.slice(i+1).trim())+'" title="Copy">'+PAYICON.copy+'</button></div>';
+      return '<div class="bnote">'+esc(l)+'</div>'}).join('');
+    bank='<div class="paybank"><div class="bhead">'+PAYICON.bank+'<b>Bank transfer (USD)</b></div>'+rows+'</div>'}
+  const or=(opts.length&&bank)?'<div class="por"><span>or</span></div>':'';
+  return '<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div>'+
+    (opts.length?'<div class="payopts">'+opts.join('')+'</div>':'')+or+bank+(o.note?'<div class="pnote">'+esc(o.note)+'</div>':'')+
+    (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<div class="pnote">After paying, send a screenshot of the payment here:</div><button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
 
 /* ================= Demo store (memória) ================= */
 function DemoStore(){
   const now=Date.now(),M=60000;
   const paw=(c)=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300"><rect width="240" height="300" fill="'+c+'"/><g fill="#fff" opacity=".9"><ellipse cx="120" cy="185" rx="46" ry="40"/><circle cx="72" cy="128" r="18"/><circle cx="104" cy="104" r="18"/><circle cx="138" cy="104" r="18"/><circle cx="170" cy="128" r="18"/></g><text x="120" y="270" font-family="sans-serif" font-size="18" fill="#fff" text-anchor="middle">pet photo</text></svg>');
-  const S={settings:{artist_name:'Blue Grape Pet',tagline:'Pet portraits, hand drawn',greeting:"Hi! Thank you for reaching out 💜 Send me a photo of your pet and tell me their name. I reply in order, so I'll get to you as soon as I can!",price:'20',payment_info:'paypal.me/bluegrapepet\n\nAfter paying, tap "Send receipt" below and attach a screenshot of the payment.'},convs:[],msgs:[],subs:new Set(),me:null};
+  const S={settings:{artist_name:'Blue Grape Pet',tagline:'Pet portraits, hand drawn',greeting:"Hi! Thank you for reaching out 💜 Send me a photo of your pet and tell me their name. I reply in order, so I'll get to you as soon as I can!",price:'20',payment_info:JSON.stringify({v:2,card:'https://buy.stripe.com/test',paypal:'paypal.me/bluegrapepet',bank:'Account holder: Your Name\nRouting number: 000000000\nAccount number: 0000000000\nAccount type: Checking\nBank: Your bank',note:''})},convs:[],msgs:[],subs:new Set(),me:null};
   let id=0;const nid=()=>'d'+(++id);
   const conv=(name,handle,platform,status,minsAgo,extra)=>{const c={id:nid(),name,handle,platform,status,created_at:new Date(now-minsAgo*M).toISOString(),last_msg_at:null,last_preview:'',unread_admin:false,invited_at:null,paid_at:null,...extra};S.convs.push(c);return c};
   const msg=(c,sender,kind,body,minsAgo,image)=>{const m={id:nid(),conversation_id:c.id,sender,kind,body,image_path:image||null,created_at:new Date(now-minsAgo*M).toISOString()};S.msgs.push(m);c.last_msg_at=m.created_at;c.last_preview=previewOf(m);if(sender==='client')c.unread_admin=true;return m};
@@ -133,16 +155,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
     let inner;
     if((m.kind==='image'||m.kind==='receipt')&&conv.photos_deleted_at&&!m.pending)inner='<div><div class="b gone">'+(artistView?'📷 Foto apagada pra liberar espaço':'📷 Photo no longer available')+'</div></div>';
     else if(m.kind==='image'||m.kind==='receipt')inner='<div><div class="b img"><img alt="" '+(m.localUrl?'src="'+esc(m.localUrl)+'"':'data-path="'+esc(m.image_path)+'"')+'></div>'+(m.kind==='receipt'?'<div class="rc-label">Payment receipt'+(artistView?' · '+esc(ptWhen(m.created_at)):'')+'</div>':'')+(!artistView&&m.kind==='image'&&m.sender==='artist'&&m.image_path&&!m.pending?'<button type="button" class="dl" data-dl="'+esc(m.image_path)+'">'+ICON.dl+'Download</button>':'')+'</div>';
-    else if(m.kind==='payment_request'){const p=payBody(m);const paid=!!conv.paid_at;
-      const pp=(p.info||'').match(/(?:https?:\/\/)?(?:www\.)?paypal\.me\/([A-Za-z0-9_.-]+)\S*/i);
-      const pl=pp?null:(p.info||'').match(/https?:\/\/(?:www\.)?paypal\.com\/\S+/i);
-      const st=(p.info||'').match(/https?:\/\/(?:buy\.stripe\.com|checkout\.stripe\.com)\/\S+/i);
-      const infoTxt=((pp?p.info.replace(pp[0],''):pl?p.info.replace(pl[0],''):p.info||'').replace(st?st[0]:'\u0000','')).replace(/\n{3,}/g,'\n\n').trim();
-      const stBtn=st?'<a class="btn pri card-pay" target="_blank" rel="noopener" href="'+esc(st[0])+'">Pay with card</a>':'';
-      const ppBtn=pp?'<a class="btn pp" target="_blank" rel="noopener" href="https://www.paypal.com/paypalme/'+encodeURIComponent(pp[1])+'/'+encodeURIComponent(String(p.price).replace(/[^0-9.]/g,''))+'USD">Pay with PayPal</a>'
-        :pl?'<a class="btn pp" target="_blank" rel="noopener" href="'+esc(pl[0])+'">Pay with PayPal or card</a>':'';
-      inner='<div class="pay"><div class="lbl">Payment</div><div class="amt">US$'+esc(p.price)+'</div><div class="lbl">Colored drawing on paper</div>'+stBtn+ppBtn+(infoTxt?'<div class="info">'+esc(infoTxt).replace(/https?:\/\/[^\s<]+/g,u=>'<a href="'+u+'" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">'+u+'</a>')+'</div>':'')+
-        (paid?'<div class="ok">✓ Receipt received</div>':(artistView?'<div class="lbl">Aguardando comprovante</div>':'<button class="btn pri" data-receipt style="width:100%">Send receipt</button><div class="lbl" style="margin-top:6px">Your place in line is saved when you send the receipt.</div>'))+'</div>'}
+    else if(m.kind==='payment_request'){const p=payBody(m);inner=payCardHtml(p,!!conv.paid_at,artistView)}
     else inner='<div class="b">'+esc(m.body).replace(/https?:\/\/[^\s<]+/g,u=>'<a href="'+u+'" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">'+u+'</a>')+'</div>';
     if(m.pending)inner='<div'+(m.kind==='text'?' style="display:flex;flex-direction:column;align-items:flex-end"':'')+'>'+inner+'<div class="rc-label sending">'+(m.failed?'Not sent':'Sending…')+'</div></div>';
     html+='<div class="row'+(me?' me':'')+(tail?' tail':'')+'">'+av+inner+'</div>'+(tail?'<div class="gap"></div>':'');
@@ -151,6 +164,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
   box.innerHTML=html;
   box.querySelectorAll('img[data-path]').forEach(async im=>{const l=localImg.get(im.dataset.path);if(l){im.src=l;return}try{im.src=await store.imageUrl(im.dataset.path)}catch(e){}});
   box.querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const u=await store.downloadUrl(b.dataset.dl);const a=document.createElement('a');a.href=u;a.download='blue-grape-pet.jpg';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}catch(e){toast('Could not download. Press and hold the photo to save it.')}});
+  box.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);toast(artistView?'Copiado':'Copied')}catch(e){toast(b.dataset.copy)}});
   const rb=box.querySelector('[data-receipt]');if(rb&&onReceipt)rb.onclick=onReceipt;
   if(atBottom||!box.dataset.init||pending.length){box.scrollTop=box.scrollHeight;box.dataset.init='1';setTimeout(()=>box.scrollTop=box.scrollHeight,300)}
 }
@@ -300,11 +314,11 @@ async function mountAdmin(root,store){
   }
   sheet.onclick=e=>{if(e.target===sheet)sheet.hidden=true};
   root.querySelector('#aSet').onclick=()=>{
-    sheet.hidden=false;const s=settings;
-    sheet.querySelector('.box').innerHTML='<h3>Configurar</h3>'+(usage?'<p style="color:var(--mute);margin:0 0 4px;font-size:13px">'+esc(usageLine())+'. As fotos de quem está em "Postado" há mais de '+PURGE_DAYS+' dias são apagadas sozinhas.</p>':'')+'<form id="sf"><label for="sN">Seu nome no chat</label><input id="sN" value="'+esc(s.artist_name||'')+'"><label for="sT">Frase embaixo do nome</label><input id="sT" value="'+esc(s.tagline||'')+'"><label for="sG">Mensagem de boas-vindas (o cliente vê ao abrir o chat)</label><textarea id="sG">'+esc(s.greeting||'')+'</textarea><label for="sPr">Preço (US$)</label><input id="sPr" inputmode="decimal" value="'+esc(s.price||'20')+'"><label for="sPi">Dados de pagamento</label><p style="color:var(--mute);font-size:13px;margin:0 0 6px;text-align:left">Cole os seus links: o da Stripe (buy.stripe.com/...) vira o botão de cartão e o do PayPal/PayPal.Me vira o botão amarelo. Embaixo, escreva os dados da Wise para quem preferir transferência. Esse texto aparece embaixo do botão.</p><textarea id="sPi">'+esc(s.payment_info||'')+'</textarea><div class="foot">'+(store.demo?'':'<button type="button" class="btn" data-out>Sair</button>')+'<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Salvar</button></div></form>';
+    sheet.hidden=false;const s=settings;const po=parsePay(s.payment_info);
+    sheet.querySelector('.box').innerHTML='<h3>Configurar</h3>'+(usage?'<p style="color:var(--mute);margin:0 0 4px;font-size:13px">'+esc(usageLine())+'. As fotos de quem está em "Postado" há mais de '+PURGE_DAYS+' dias são apagadas sozinhas.</p>':'')+'<form id="sf"><label for="sN">Seu nome no chat</label><input id="sN" value="'+esc(s.artist_name||'')+'"><label for="sT">Frase embaixo do nome</label><input id="sT" value="'+esc(s.tagline||'')+'"><label for="sG">Mensagem de boas-vindas (o cliente vê ao abrir o chat)</label><textarea id="sG">'+esc(s.greeting||'')+'</textarea><label for="sPr">Preço (US$)</label><input id="sPr" inputmode="decimal" value="'+esc(s.price||'20')+'"><h3 style="margin-top:18px;font-size:17px">Pagamento</h3><p style="color:var(--mute);font-size:13px;margin:0">Cada opção que você preencher vira um botão separado no cartão de pagamento. Deixe vazio o que não usar.</p><label for="pCard">Link da Stripe (cartão, Apple Pay, Google Pay)</label><input id="pCard" placeholder="https://buy.stripe.com/..." value="'+esc(po.card)+'"><label for="pPP">Seu PayPal.Me ou link do PayPal</label><input id="pPP" placeholder="paypal.me/seunome" value="'+esc(po.paypal)+'"><label for="pBank">Dados da conta (Wise): um por linha, no formato Nome: valor</label><textarea id="pBank" placeholder="Account holder: ...&#10;Routing number: ...&#10;Account number: ...&#10;Account type: Checking&#10;Bank: ...">'+esc(po.bank)+'</textarea><label for="pNote">Observação (opcional)</label><input id="pNote" value="'+esc(po.note)+'"><div class="foot">'+(store.demo?'':'<button type="button" class="btn" data-out>Sair</button>')+'<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri">Salvar</button></div></form>';
     sheet.querySelector('[data-x]').onclick=()=>sheet.hidden=true;
     const out=sheet.querySelector('[data-out]');if(out)out.onclick=async()=>{await store.signOut();location.reload()};
-    sheet.querySelector('#sf').onsubmit=async e=>{e.preventDefault();const o={artist_name:sheet.querySelector('#sN').value.trim(),tagline:sheet.querySelector('#sT').value.trim(),greeting:sheet.querySelector('#sG').value.trim(),price:sheet.querySelector('#sPr').value.trim(),payment_info:sheet.querySelector('#sPi').value.trim()};try{await store.saveSettings(o);settings={...settings,...o};sheet.hidden=true;toast('Salvo')}catch(err){toast('Não consegui salvar')}};
+    sheet.querySelector('#sf').onsubmit=async e=>{e.preventDefault();const o={artist_name:sheet.querySelector('#sN').value.trim(),tagline:sheet.querySelector('#sT').value.trim(),greeting:sheet.querySelector('#sG').value.trim(),price:sheet.querySelector('#sPr').value.trim(),payment_info:JSON.stringify({v:2,card:sheet.querySelector('#pCard').value.trim(),paypal:sheet.querySelector('#pPP').value.trim(),bank:sheet.querySelector('#pBank').value.trim(),note:sheet.querySelector('#pNote').value.trim()})};try{await store.saveSettings(o);settings={...settings,...o};sheet.hidden=true;toast('Salvo')}catch(err){toast('Não consegui salvar')}};
   };
   store.onConversations(loadConvs);poll(()=>loadConvs(true),5000);await loadConvs();
 }
