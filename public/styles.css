@@ -127,4 +127,8 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
 .sheet.ob{z-index:40}.obicon{width:72px;height:72px;margin:6px auto 10px;color:light-dark(var(--grape),var(--lilac));display:grid;place-items:center;border-radius:50%;background:var(--bg2)}.obicon svg{width:44px;height:44px}
 .obtxt{color:var(--mute);margin:6px 0 0;font-size:15px}.obhelp{color:var(--ink);font-size:14px;margin:12px 0 0}
 
-.logo{display:flex;justify-content:center}.head-logo{justify-content:flex-start}.logo img{display:block;height:100%;width:auto}.head-logo{height:22px}.intro-logo{height:34px;margin:8px auto 2px}.entry-logo{height:46px;margin:0 auto}
+.logo{display:flex;justify-content:center}.logo img{display:block;height:100%;width:auto}.head-logo{height:20px;justify-content:flex-start}.intro-logo{height:30px;margin:10px auto 2px}.entry-logo{height:40px;margin:12px auto 0}
+.brandhead{background:linear-gradient(160deg,#1c389b,#2f4fc2);color:#fff;text-align:center;margin:-24px -18px 22px;padding:calc(30px + env(safe-area-inset-top,0px)) 18px 26px;border-radius:0 0 28px 28px;display:flex;flex-direction:column;align-items:center}.brandhead h2{margin:0}.form-card .brandhead p{color:#b3c6ff;margin:8px 0 0}
+.brandhead .avatar,.intro.brand .avatar,.chat-head.brand .avatar{box-shadow:0 0 0 3px #b3c6ff}
+.chat-head.brand{background:#1c389b;border-bottom:0}.chat-head.brand .st{color:#b3c6ff}
+.intro.brand{background:linear-gradient(160deg,#1c389b,#2f4fc2);border-radius:24px;margin:14px 12px 18px;padding:22px 16px}.intro.brand .st{color:#b3c6ff}
