@@ -8,3 +8,4 @@ window.BGP_CONFIG = {
 window.BGP_AVATAR = "avatar.jpg";
 // Ligue (true) depois de configurar o login com Google no Supabase.
 window.BGP_GOOGLE = false;
+window.BGP_IG = "bluegrape.pet";
