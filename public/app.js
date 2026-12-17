@@ -11,6 +11,7 @@ const ts=v=>v?new Date(v).getTime():0;
 const hm=v=>new Date(v).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
 const dayLabel=v=>{const d=new Date(v),t=new Date();const same=(a,b)=>a.toDateString()===b.toDateString();if(same(d,t))return 'Today '+hm(v);const y=new Date(t);y.setDate(t.getDate()-1);if(same(d,y))return 'Yesterday '+hm(v);return d.toLocaleDateString([], {month:'short',day:'numeric'})+', '+hm(v)};
 const ptWhen=v=>v?new Date(v).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+new Date(v).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+const brandLogo=(name,cls)=>'<picture class="logo '+cls+'"><source srcset="logo-white.png" media="(prefers-color-scheme: dark)"><img src="logo.png" alt="'+esc(name)+'"></picture>';
 const artistAv=(name,cls)=>'<div class="avatar '+cls+'">'+(window.BGP_AVATAR?'<img src="'+esc(window.BGP_AVATAR)+'" alt="" onerror="this.remove()">':'')+esc(initials(name))+'</div>';
 const initials=n=>(n||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
 function toast(t){let el=document.getElementById('bgp-toast');if(!el){el=document.createElement('div');el.id='bgp-toast';el.className='toast';document.body.appendChild(el)}el.textContent=t;el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>el.hidden=true,2400)}
@@ -146,7 +147,7 @@ async function renderMessages(box,store,list,{mine,settings,conv,greeting,onRece
   const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   const artist=settings.artist_name||'Blue Grape Pet';
   const head=artistView?'<div class="intro"><div class="avatar lg">'+esc(initials(conv.name))+'</div><div class="nm">'+esc(conv.name)+'</div><div class="st">'+esc(conv.handle||'')+' · '+esc(PLAT[conv.platform]||'')+'</div></div>'
-    :'<div class="intro">'+artistAv(artist,'lg')+'<div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div>';
+    :'<div class="intro">'+artistAv(artist,'lg')+brandLogo(artist,'intro-logo')+'<div class="st">'+esc(settings.tagline||'')+'</div></div>';
   const all=(greeting?[{id:'greet',sender:'artist',kind:'text',body:greeting,created_at:conv.created_at}].concat(list):list).concat(pending);
   let html=head,last=0;
   all.forEach((m,i)=>{
@@ -217,7 +218,7 @@ async function mountClient(root,store){
   let settings={};
   try{settings=await store.publicSettings()}catch(e){root.innerHTML='<div class="center">Something went wrong. Please refresh the page.</div>';return}
   const artist=settings.artist_name||'Blue Grape Pet';
-  const top='<div style="display:flex;justify-content:center">'+artistAv(artist,'lg')+'</div><h2>'+esc(artist)+'</h2><p>'+esc(settings.tagline||'')+'</p>';
+  const top='<div style="display:flex;justify-content:center">'+artistAv(artist,'lg')+'</div><h2>'+brandLogo(artist,'entry-logo')+'</h2><p>'+esc(settings.tagline||'')+'</p>';
   if(!(await store.hasSession().catch(()=>false))){
     const inApp=/Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Line\//i.test(navigator.userAgent);
     if(inApp)await openInBrowserSheet(root,artist);
@@ -242,7 +243,7 @@ async function mountClient(root,store){
     root.innerHTML='<div class="form-card">'+top+'<form id="cf"><label for="cName">Your name</label><input id="cName" required maxlength="60" autocomplete="given-name" value="'+esc(gName)+'"><label for="cPlat">Where did you find me?</label><select id="cPlat"><option value="ig">Instagram</option><option value="tt">TikTok</option><option value="fb">Facebook</option><option value="outro">Other</option></select><label for="cHandle">Your @ there</label><input id="cHandle" maxlength="60" placeholder="@yourname" autocapitalize="off"><div class="foot"><button class="btn pri big">Go to chat</button></div><p class="err" id="cErr" hidden></p></form></div>';
     await new Promise(res=>{root.querySelector('#cf').onsubmit=async e=>{e.preventDefault();try{conv=await store.startConversation({name:root.querySelector('#cName').value.trim(),platform:root.querySelector('#cPlat').value,handle:root.querySelector('#cHandle').value.trim()});res()}catch(err){const el=root.querySelector('#cErr');el.hidden=false;el.textContent='Could not start the chat. Please try again.'}}});
   }
-  root.innerHTML='<div class="chat"><div class="chat-head">'+artistAv(artist,'')+'<div class="who"><div class="nm">'+esc(artist)+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div></div><div class="msgs"></div>'+composerHtml('Message…')+'</div>';
+  root.innerHTML='<div class="chat"><div class="chat-head">'+artistAv(artist,'')+'<div class="who"><div class="nm">'+brandLogo(artist,'head-logo')+'</div><div class="st">'+esc(settings.tagline||'')+'</div></div></div><div class="msgs"></div>'+composerHtml('Message…')+'</div>';
   const box=root.querySelector('.msgs');
   const pending=[];let list=[];
   const onReceipt=()=>pickFile(async f=>{const m={id:'pend'+(++pendN),pending:true,sender:'client',kind:'receipt',localUrl:URL.createObjectURL(f),created_at:new Date().toISOString()};pending.push(m);repaint();
